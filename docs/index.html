@@ -201,11 +201,13 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 /* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */
 #bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}
 body::before{inset:-320px 0}
+/* แผ่นไล่สีใต้รอยบาก/แถบสถานะ: เริ่มจากสี --page-bg (สีเดียวกับที่ iOS ใช้ย้อมแถบ) แล้วเลือนหายไปในภาพ จึงไม่เห็นขอบแถบ (สูง 0 บนจอที่ไม่มีรอยบาก) */
+#topfade{position:fixed;z-index:1;top:0;left:0;right:0;height:min(calc(env(safe-area-inset-top) * 100),calc(env(safe-area-inset-top) + 28px));background:linear-gradient(var(--page-bg,#0d1f1a) calc(100% - 28px),transparent);pointer-events:none}
 </style>
 </head>
 <body>
 <div id="busy"><div class="spinner-border text-light"></div></div>
-<div id="bg"></div>
+<div id="bg"></div><div id="topfade"></div>
 
 <main class="pre">
   <h1 class="title" id="ttl" aria-label="PORTAL"></h1>

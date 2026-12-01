@@ -25,14 +25,14 @@
         // #bg ถูกขยายเกินจอบน-ล่างอย่างละ 320px (ดู CSS) จึงคำนวณ cover จากกล่องจริง แล้วสุ่มเฉพาะแถบที่ "มองเห็นบนจอ" ที่ขอบบนและขอบล่าง
         var EXT = 320, nw = img.naturalWidth, nh = img.naturalHeight, W = innerWidth, H = innerHeight + 2 * EXT, k = Math.max(W / nw, H / nh);
         var sliceH = Math.min(140, innerHeight * 0.15), sx = (nw * k - W) / 2 / k, oy = (nh * k - H) / 2 / k;
-        function avg(yBox) {
+        function avg(yBox, hBox) {
           var c = document.createElement('canvas'); c.width = 24; c.height = 8;
-          var x = c.getContext('2d'); x.drawImage(img, sx, oy + yBox / k, W / k, sliceH / k, 0, 0, 24, 8);
+          var x = c.getContext('2d'); x.drawImage(img, sx, oy + yBox / k, W / k, hBox / k, 0, 0, 24, 8);
           var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
           for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
           return blend([r / n, g / n, b / n], ov);
         }
-        var t = avg(EXT), bt = avg(EXT + innerHeight - sliceH);
+        var t = avg(EXT, 40), bt = avg(EXT + innerHeight - sliceH, sliceH); // บนสุดสุ่มเฉพาะ 40px แรก ให้ใกล้สีขอบจริงที่สุด
         applyChrome(t, [(t[0] + bt[0]) / 2, (t[1] + bt[1]) / 2, (t[2] + bt[2]) / 2]); window.__topColorState = 'sampled';
       } catch (e) { window.__topColorState = 'blocked'; applyChrome(dflt); } // อ่านพิกเซลไม่ได้ (เช่น เซิร์ฟเวอร์ภาพไม่อนุญาต CORS) -> คงสีเริ่มต้น
     };
