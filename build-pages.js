@@ -124,6 +124,9 @@ const SHIM = `/* จำลอง google.script.run / url / history ด้วย 
 })();
 `;
 
+const WEB_VERSION = (/const APP_VERSION\s*=\s*["']([^"']+)["']/.exec(fs.readFileSync(path.join(__dirname, 'Code.gs'), 'utf8')) || [])[1] || '';
+if (!WEB_VERSION) throw new Error('ไม่พบ APP_VERSION ใน Code.gs');
+
 const LOADER = `/* โหลดค่าตั้งค่าหน้าเว็บจาก Apps Script (doGet?boot=1) แล้วจึงเริ่มแอป (สร้างโดย build-pages.js) */
 (function () {
   var DEF = ${JSON.stringify({ bgCss: DEF.bgCss, defBg: DEF.bgCss, blur: DEF.blur, overlay: 50, cardBlur: DEF.cardBlur, cardBg: DEF.cardBg,
@@ -196,7 +199,7 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
     st.setProperty('--card-bg', b.cardBg);
     document.getElementById('sub').textContent = b.sub;
     var f = document.getElementById('foot'); f.textContent = b.footer; f.dataset.t = b.footer;
-    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + (b.version || '');
+    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + ${JSON.stringify(WEB_VERSION)}; // เวอร์ชันของหน้าเว็บชุดนี้ อ่านจาก APP_VERSION ใน Code.gs ตอน build
     topColor(b.bgCss, b.overlay);
     window.__BOOT__ = b;
     var s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
