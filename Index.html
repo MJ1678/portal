@@ -88,6 +88,23 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .modal-header.mh h6{margin:0}
 .modal-body.mb4{padding:8px 24px 24px}
 .btn-close:focus{box-shadow:0 0 0 .2rem rgba(0,0,0,.15)}
+/* ป๊อปอัพบนมือถือ: อยู่ในพื้นที่ปลอดภัย (ไม่ล้ำใต้รอยบาก/แถบล่าง) สูงตามพื้นที่ที่เห็นจริง ปุ่ม X ใหญ่พอแตะและไม่ถูกบัง ช่องกรอกกะทัดรัด */
+.modal-header.mh{position:relative;z-index:2;flex-shrink:0}
+.modal-header.mh .btn-close{box-sizing:content-box;width:1em;height:1em;padding:.7em;margin:-.5em -.6em -.5em auto}
+@media (max-width:575.98px){
+  :is(#formModal,#setModal,#toolModal,#noteModal) .modal-dialog{--mt:max(10px,env(safe-area-inset-top));--mb:max(10px,env(safe-area-inset-bottom));
+    margin:var(--mt) max(10px,env(safe-area-inset-right)) var(--mb) max(10px,env(safe-area-inset-left));height:auto;min-height:0}
+  :is(#formModal,#setModal,#toolModal) .modal-content{max-height:calc(100vh - var(--mt) - var(--mb));max-height:calc(100dvh - var(--mt) - var(--mb))}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .modal-header.mh{padding:12px 16px 4px}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .modal-body.mb4{padding:6px 16px calc(14px + 2px)}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .form-control,:is(#formModal,#setModal,#toolModal,#noteModal) .form-select{padding:.3rem .6rem;font-size:.9rem;min-height:0}
+  :is(#formModal,#setModal,#toolModal,#noteModal) textarea.form-control{height:auto}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .btn.py-2{padding-top:.4rem!important;padding-bottom:.4rem!important;font-size:.9rem}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .mb-2{margin-bottom:.35rem!important}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .mb-3{margin-bottom:.6rem!important}
+  :is(#formModal,#setModal,#toolModal,#noteModal) .cp{padding:3px 11px;font-size:.8rem}
+  #formModal #saveBtn{position:sticky;bottom:0;z-index:1;margin-bottom:14px;box-shadow:0 0 0 8px #fff} /* ปุ่มบันทึกลอยค้างท้ายฟอร์ม ไม่ต้องเลื่อนหา */
+}
 /* ป๊อปอัพล็อกอินแบบ Illustration: ภาพพื้นหลังด้านบน + ไอคอนวงกลมคาบขอบภาพ */
 .login-card{border:0;border-radius:20px;overflow:hidden}
 .login-hero{position:relative;height:clamp(120px,22vh,160px);background:var(--dynamic-bg-url) center/cover no-repeat #10302a}
