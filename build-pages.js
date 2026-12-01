@@ -46,6 +46,17 @@ html = html.replace(/<\?!?=\s*(\w+)\s*\?>/g, (all, k) => {
 });
 if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลือแท็กเทมเพลตของ Apps Script');
 
+// 2.1) ปรับเฉพาะเวอร์ชัน GitHub Pages ให้เหมาะกับ iPhone / จอยาว
+if (!html.includes('min-height:100vh;background:#000}')) throw new Error('ไม่พบกฎ body ใน Index.html');
+// สีพื้นของหน้า (วาดทั้งผืน รวมถึงใต้แถบสถานะและตอนเลื่อนเกินขอบ) — loader.js ตั้ง --page-bg ให้ตรงกับสีบนสุดของภาพพื้นหลัง
+html = html.replace('min-height:100vh;background:#000}', 'min-height:100vh;background:var(--page-bg,#0d1f1a)}');
+html = html.replace('</style>\n</head>', [
+  '/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 120px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */',
+  '#bg{top:-120px;height:calc(100vh + 240px);height:calc(100lvh + 240px)}',
+  'body::before{inset:-120px 0}',
+  '</style>\n</head>'
+].join('\n'));
+
 // 3) ส่วนหัวที่ Apps Script เคยเติมให้เอง
 // ไอคอนสร้างโดย assets/make-icons.py (เก็บไว้ใน docs/)
 html = html.replace('<meta charset="utf-8">', [
@@ -62,12 +73,12 @@ html = html.replace('<meta charset="utf-8">', [
   '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
   '<link rel="manifest" href="manifest.webmanifest">',
-  '<meta name="theme-color" content="#0b0b0d">'
+  '<meta name="theme-color" content="#0d1f1a">'
 ].join('\n'));
 
 const MANIFEST = {
   name: 'Resource Portal', short_name: 'Portal', start_url: './', scope: './', display: 'standalone',
-  background_color: '#0b0b0d', theme_color: '#0b0b0d',
+  background_color: '#0d1f1a', theme_color: '#0d1f1a',
   icons: [
     { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }
@@ -115,6 +126,32 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
 (function () {
   var DEF = ${JSON.stringify({ bgCss: DEF.bgCss, defBg: DEF.bgCss, blur: DEF.blur, overlay: 50, cardBlur: DEF.cardBlur, cardBg: DEF.cardBg,
     footer: DEF.footer, title: DEF.title, sub: DEF.sub, banner: null, version: '' })};
+  function hex(n) { n = Math.max(0, Math.min(255, Math.round(n))); return (n < 16 ? '0' : '') + n.toString(16); }
+  function applyChrome(rgb) { // สีบนสุดของพื้นหลัง (หลังทับฉากหลังมืดแล้ว) -> แถบสถานะ/แถบเบราว์เซอร์ของมือถือ
+    var c = '#' + hex(rgb[0]) + hex(rgb[1]) + hex(rgb[2]);
+    document.documentElement.style.setProperty('--page-bg', c);
+    var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', c);
+  }
+  function blend(rgb, ov) { var k = ov / 100, d = [6, 10, 12]; return [rgb[0] * (1 - k) + d[0] * k, rgb[1] * (1 - k) + d[1] * k, rgb[2] * (1 - k) + d[2] * k]; }
+  function topColor(cssUrl, ov) {
+    var base = [13, 31, 26], m = /url\\("?([^")]+)"?\\)/.exec(cssUrl || '');
+    applyChrome(blend(base, ov)); // ค่าเริ่มต้นทันที (ไม่ใช่สีดำ) ระหว่างรอภาพ
+    if (!m) return;
+    var img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      try {
+        var nw = img.naturalWidth, nh = img.naturalHeight, va = innerWidth / innerHeight, ia = nw / nh, sx = 0, sy = 0, sw = nw, sh = nh;
+        if (va < ia) { sw = nw * va / ia; sx = (nw - sw) / 2; } else { sh = nh * ia / va; sy = (nh - sh) / 2; } // ส่วนของภาพที่มองเห็นจริง (background-size: cover)
+        sh = Math.max(1, sh * 0.12); // เฉพาะแถบบนสุด 12%
+        var c = document.createElement('canvas'); c.width = 24; c.height = 8;
+        var x = c.getContext('2d'); x.drawImage(img, sx, sy, sw, sh, 0, 0, 24, 8);
+        var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
+        for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+        applyChrome(blend([r / n, g / n, b / n], ov));
+      } catch (e) {} // อ่านพิกเซลไม่ได้ (เช่น เซิร์ฟเวอร์ภาพไม่อนุญาต CORS) -> คงสีเริ่มต้น
+    };
+    img.src = m[1];
+  }
   function start(b) {
     var st = document.documentElement.style;
     st.setProperty('--dynamic-bg-url', b.bgCss);
@@ -125,6 +162,7 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
     document.getElementById('sub').textContent = b.sub;
     var f = document.getElementById('foot'); f.textContent = b.footer; f.dataset.t = b.footer;
     var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + (b.version || '');
+    topColor(b.bgCss, b.overlay);
     window.__BOOT__ = b;
     var s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
   }
