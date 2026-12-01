@@ -47,8 +47,26 @@ html = html.replace(/<\?!?=\s*(\w+)\s*\?>/g, (all, k) => {
 if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลือแท็กเทมเพลตของ Apps Script');
 
 // 3) ส่วนหัวที่ Apps Script เคยเติมให้เอง
-html = html.replace('<meta charset="utf-8">',
-  '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Resource Portal</title>');
+// ไอคอนสร้างโดย assets/make-icons.py (เก็บไว้ใน docs/)
+html = html.replace('<meta charset="utf-8">', [
+  '<meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1">',
+  '<title>Resource Portal</title>',
+  '<link rel="icon" href="favicon.ico" sizes="any">',
+  '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
+  '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
+  '<link rel="manifest" href="manifest.webmanifest">',
+  '<meta name="theme-color" content="#0b0b0d">'
+].join('\n'));
+
+const MANIFEST = {
+  name: 'Resource Portal', short_name: 'Portal', start_url: './', scope: './', display: 'standalone',
+  background_color: '#0b0b0d', theme_color: '#0b0b0d',
+  icons: [
+    { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }
+  ]
+};
 
 const SHIM = `/* จำลอง google.script.run / url / history ด้วย fetch() ไปยัง Apps Script Web App (สร้างโดย build-pages.js) */
 (function () {
@@ -127,5 +145,6 @@ fs.writeFileSync(path.join(OUT, 'app.js'), app + '\n');
 fs.writeFileSync(path.join(OUT, 'shim.js'), SHIM);
 fs.writeFileSync(path.join(OUT, 'loader.js'), LOADER);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
+fs.writeFileSync(path.join(OUT, 'manifest.webmanifest'), JSON.stringify(MANIFEST, null, 2) + '\n');
 if (!fs.existsSync(path.join(OUT, 'config.js'))) fs.writeFileSync(path.join(OUT, 'config.js'), CONFIG);
 console.log('สร้าง docs/ เรียบร้อย: index.html, app.js, shim.js, loader.js' + (fs.existsSync(path.join(OUT, 'config.js')) ? ', config.js' : ''));
