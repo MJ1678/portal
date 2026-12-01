@@ -18,9 +18,9 @@
     var img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = function () {
       try {
-        var nw = img.naturalWidth, nh = img.naturalHeight, va = innerWidth / innerHeight, ia = nw / nh, sx = 0, sy = 0, sw = nw, sh = nh;
-        if (va < ia) { sw = nw * va / ia; sx = (nw - sw) / 2; } else { sh = nh * ia / va; sy = (nh - sh) / 2; } // ส่วนของภาพที่มองเห็นจริง (background-size: cover)
-        sh = Math.max(1, sh * 0.12); // เฉพาะแถบบนสุด 12%
+        // #bg ถูกขยายเกินจอบน-ล่างอย่างละ 120px (ดู CSS) จึงคำนวณ cover จากกล่องจริง แล้วสุ่มเฉพาะแถบที่ "มองเห็นบนจอ" ใต้ขอบบน
+        var nw = img.naturalWidth, nh = img.naturalHeight, W = innerWidth, H = innerHeight + 240, k = Math.max(W / nw, H / nh);
+        var sliceH = Math.min(140, innerHeight * 0.15), sx = (nw * k - W) / 2 / k, sy = (nh * k - H) / 2 / k + 120 / k, sw = W / k, sh = sliceH / k;
         var c = document.createElement('canvas'); c.width = 24; c.height = 8;
         var x = c.getContext('2d'); x.drawImage(img, sx, sy, sw, sh, 0, 0, 24, 8);
         var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
