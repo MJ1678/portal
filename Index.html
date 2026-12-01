@@ -179,9 +179,14 @@ main.staged>:not(.title){animation:stageIn .65s cubic-bezier(.2,.8,.2,1) both;an
 footer{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:6px 16px;padding:6px max(16px,env(safe-area-inset-right),calc(env(safe-area-inset-bottom) * .65)) max(6px,calc(env(safe-area-inset-bottom) - 20px)) max(16px,env(safe-area-inset-left),calc(env(safe-area-inset-bottom) * .65));background:rgba(0,0,0,.25);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
 .fc{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:920px;margin:0 auto;font-size:.75rem}
 .fc small{opacity:.45;white-space:nowrap}
-#foot{flex:1;text-align:center;color:var(--mute);font-weight:300;letter-spacing:.08em}
+#foot{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:var(--mute);font-weight:300;letter-spacing:.08em}
 body.adm #foot{cursor:pointer;text-decoration:underline dotted}
-.access-btn{background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap;max-width:48vw;overflow:hidden;text-overflow:ellipsis}
+.access-btn{flex:0 0 auto;background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap}
+/* ปุ่มออกจากระบบ: เห็นชัดเป็นปุ่ม ไม่ถูกบีบ (ชื่อผู้ใช้ตัดด้วย … และซ่อนบนจอแคบ) */
+.access-btn.on{padding:3px 12px;border:1px solid rgba(255,255,255,.35);border-radius:99px;color:rgba(255,255,255,.92)}
+.access-btn .lo-n{display:inline-block;max-width:8em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+@media (max-width:480px){.access-btn .lo-n{display:none}}
+@media (max-width:480px){#foot{letter-spacing:.01em}.fc{gap:8px}}
 /* เมนูผู้ดูแลแบบ Drawer (เลื่อนจากขวา) */
 .admin-drawer{width:300px;max-width:86vw;color:var(--ink);background:rgba(12,20,24,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-left:1px solid var(--line);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-right:env(safe-area-inset-right)}
 .admin-drawer .offcanvas-header{padding:14px 18px}
@@ -509,7 +514,7 @@ function localLogout() {
   isAdmin = false; me = null; T = '';
   document.body.classList.remove('adm'); $('admin').style.display = 'none';
   const dr = bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
-  $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').style.display = '';
+  $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').title = ''; $('loginBtn').classList.remove('on'); $('loginBtn').style.display = '';
 }
 async function forceLogout() {
   alert('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
@@ -839,7 +844,7 @@ async function doLogin() {
     T = r.token; isAdmin = !!r.admin; me = r;
     document.body.classList.toggle('adm', isAdmin);
     $('admin').style.display = isAdmin ? 'flex' : 'none';
-    $('loginBtn').textContent = 'ออกจากระบบ · ' + r.name;
+    $('loginBtn').innerHTML = 'ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span>'; $('loginBtn').title = 'ออกจากระบบ · ' + r.name; $('loginBtn').classList.add('on');
     $('loginBtn').style.display = '';
     if (st && !st.error) { stats = st; $('sv').textContent = st.views; }
     setData(d);

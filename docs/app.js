@@ -94,7 +94,7 @@ function localLogout() {
   isAdmin = false; me = null; T = '';
   document.body.classList.remove('adm'); $('admin').style.display = 'none';
   const dr = bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
-  $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').style.display = '';
+  $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').title = ''; $('loginBtn').classList.remove('on'); $('loginBtn').style.display = '';
 }
 async function forceLogout() {
   alert('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
@@ -424,7 +424,7 @@ async function doLogin() {
     T = r.token; isAdmin = !!r.admin; me = r;
     document.body.classList.toggle('adm', isAdmin);
     $('admin').style.display = isAdmin ? 'flex' : 'none';
-    $('loginBtn').textContent = 'ออกจากระบบ · ' + r.name;
+    $('loginBtn').innerHTML = 'ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span>'; $('loginBtn').title = 'ออกจากระบบ · ' + r.name; $('loginBtn').classList.add('on');
     $('loginBtn').style.display = '';
     if (st && !st.error) { stats = st; $('sv').textContent = st.views; }
     setData(d);
