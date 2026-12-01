@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1f1a">
+<meta name="color-scheme" content="dark">
 <script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;600&display=swap" rel="stylesheet">
@@ -201,13 +202,13 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 /* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */
 #bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}
 body::before{inset:-320px 0}
-/* แผ่นไล่สีใต้รอยบาก/แถบสถานะ: เริ่มจากสี --page-bg (สีเดียวกับที่ iOS ใช้ย้อมแถบ) แล้วเลือนหายไปในภาพ จึงไม่เห็นขอบแถบ (สูง 0 บนจอที่ไม่มีรอยบาก) */
-#topfade{position:fixed;z-index:1;top:0;left:0;right:0;height:min(calc(env(safe-area-inset-top) * 100),calc(env(safe-area-inset-top) + 28px));background:linear-gradient(var(--page-bg,#0d1f1a) calc(100% - 28px),transparent);pointer-events:none}
+/* บอกระบบว่าหน้านี้เป็นโทนมืด: iOS ใช้ตัดสินสีวัสดุโปร่งแสงของแถบสถานะ/ขอบบน (ไม่ให้เป็นแผ่นเทาอ่อน) */
+html{color-scheme:dark}
 </style>
 </head>
 <body>
 <div id="busy"><div class="spinner-border text-light"></div></div>
-<div id="bg"></div><div id="topfade"></div>
+<div id="bg"></div>
 
 <main class="pre">
   <h1 class="title" id="ttl" aria-label="PORTAL"></h1>

@@ -50,13 +50,12 @@ if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลื�
 if (!html.includes('min-height:100vh;background:#000}')) throw new Error('ไม่พบกฎ body ใน Index.html');
 // สีพื้นของหน้า (วาดทั้งผืน รวมถึงใต้แถบสถานะและตอนเลื่อนเกินขอบ) — loader.js ตั้ง --page-bg ให้ตรงกับสีบนสุดของภาพพื้นหลัง
 html = html.replace('min-height:100vh;background:#000}', 'min-height:100vh;background:var(--page-edge,var(--page-bg,#0d1f1a))}');
-html = html.replace('<div id="bg"></div>', '<div id="bg"></div><div id="topfade"></div>');
 html = html.replace('</style>\n</head>', [
   '/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */',
   '#bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}',
   'body::before{inset:-320px 0}',
-  '/* แผ่นไล่สีใต้รอยบาก/แถบสถานะ: เริ่มจากสี --page-bg (สีเดียวกับที่ iOS ใช้ย้อมแถบ) แล้วเลือนหายไปในภาพ จึงไม่เห็นขอบแถบ (สูง 0 บนจอที่ไม่มีรอยบาก) */',
-  '#topfade{position:fixed;z-index:1;top:0;left:0;right:0;height:min(calc(env(safe-area-inset-top) * 100),calc(env(safe-area-inset-top) + 28px));background:linear-gradient(var(--page-bg,#0d1f1a) calc(100% - 28px),transparent);pointer-events:none}',
+  '/* บอกระบบว่าหน้านี้เป็นโทนมืด: iOS ใช้ตัดสินสีวัสดุโปร่งแสงของแถบสถานะ/ขอบบน (ไม่ให้เป็นแผ่นเทาอ่อน) */',
+  'html{color-scheme:dark}',
   '</style>\n</head>'
 ].join('\n'));
 
@@ -77,6 +76,7 @@ html = html.replace('<meta charset="utf-8">', [
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
   '<link rel="manifest" href="manifest.webmanifest">',
   '<meta name="theme-color" content="#0d1f1a">',
+  '<meta name="color-scheme" content="dark">',
   // ใช้สีที่จำไว้จากครั้งก่อนทันที (ก่อนวาดหน้าแรก) เพื่อไม่ให้แถบบน/ล่างกระพริบเป็นสีอื่นตอนรีเฟรช
   '<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>'
 ].join('\n'));
@@ -183,7 +183,7 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
         'visual ' + (vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop=' + Math.round(vv.offsetTop) : '-'),
         'safe-area T/R/B/L = ' + cs.paddingTop + ' / ' + cs.paddingRight + ' / ' + cs.paddingBottom + ' / ' + cs.paddingLeft,
         '#bg top=' + (r ? Math.round(r.top) : '-') + ' height=' + (r ? Math.round(r.height) : '-'),
-        'theme-color=' + (tcm ? tcm.content : '-') + ' | page-bg=' + document.documentElement.style.getPropertyValue('--page-bg') + ' | edge=' + document.documentElement.style.getPropertyValue('--page-edge') + ' | sample=' + (window.__topColorState || '-'),
+        'color-scheme=' + getComputedStyle(document.documentElement).colorScheme + ' | theme-color=' + (tcm ? tcm.content : '-') + ' | page-bg=' + document.documentElement.style.getPropertyValue('--page-bg') + ' | edge=' + document.documentElement.style.getPropertyValue('--page-edge') + ' | sample=' + (window.__topColorState || '-'),
         'viewport=' + document.querySelector('meta[name=viewport]').content
       ].join('\\n');
     }
