@@ -19,13 +19,16 @@ const DEFAULT_FOOTER_TEXT = "Health, Safety & Environmental";
 // DATA_HEADERS / hashPw_ / isHashed_ อยู่ใน Code.gs (ใช้ร่วมกัน)
 
 // [ชื่อ, รายละเอียด, ลิงก์, หมวดหมู่, access, status, tag, active]  — 5 ช่องหลังเว้นว่างได้ (active ว่าง = TRUE)
-// ตัวอย่างลิงก์เริ่มต้น (แก้ไขหรือเพิ่มได้ในชีต DATA หรือผ่านหน้าเว็บ) — ลิงก์จริงขององค์กรไม่ได้เก็บไว้ใน repo
-const LINKS = [
+// ตัวอย่างลิงก์เริ่มต้น (แก้ไขหรือเพิ่มได้ในชีต DATA หรือผ่านหน้าเว็บ)
+// ลิงก์จริงขององค์กรไม่เก็บไว้ใน repo: ถ้าในโปรเจกต์ Apps Script มีไฟล์ PrivateLinks.gs (ประกาศ const PRIVATE_LINKS ในรูปแบบเดียวกัน)
+// ระบบจะใช้รายการนั้นแทนตัวอย่างนี้โดยอัตโนมัติ — ไฟล์ PrivateLinks.gs ถูกกันไว้ใน .gitignore ห้าม commit
+const EXAMPLE_LINKS = [
   ['ตัวอย่างระบบรายงาน', 'ตัวอย่างลิงก์ที่ทุกคนเห็น',
     'https://example.com/report', 'รายงานและข้อมูล'],
   ['ตัวอย่างระบบเบิกอุปกรณ์', 'ตัวอย่างลิงก์ที่เห็นเฉพาะผู้ล็อกอิน',
     'https://example.com/request', 'ใบอนุญาตและเบิกอุปกรณ์', 'login', 'ok', 'new']
 ];
+function seedList_() { return (typeof PRIVATE_LINKS !== 'undefined' && PRIVATE_LINKS.length) ? PRIVATE_LINKS : EXAMPLE_LINKS; }
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Portal')
@@ -48,7 +51,7 @@ function setup() {
   prepareData_(data);
   if (data.getLastRow() < 2) {
     seedLinks_(data);
-    notes.push('นำเข้าลิงก์ ' + LINKS.length + ' รายการลงชีต DATA');
+    notes.push('นำเข้าลิงก์ ' + seedList_().length + ' รายการลงชีต DATA');
   } else {
     notes.push('ชีต DATA มีข้อมูลอยู่แล้ว จึงไม่นำเข้าซ้ำ (ใช้เมนู Portal > ล้างและนำเข้าใหม่ หากต้องการ)');
   }
@@ -111,7 +114,7 @@ function resetLinks() {
   if (data.getLastRow() > 1) data.getRange(2, 1, data.getLastRow() - 1, data.getMaxColumns()).clearContent();
   bust_();
   seedLinks_(data);
-  tell_('นำเข้าลิงก์ ' + LINKS.length + ' รายการใหม่เรียบร้อย');
+  tell_('นำเข้าลิงก์ ' + seedList_().length + ' รายการใหม่เรียบร้อย');
 }
 
 function prepareData_(s) {
@@ -131,7 +134,7 @@ function prepareData_(s) {
 
 function seedLinks_(s) {
   const t = new Date().getTime(), today = Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
-  const rows = LINKS.map((l, i) => [String(t + i), l[0], l[1], l[2], l[3], l[5] || '', l[6] || '', l[7] || 'TRUE', '', '', l[4] || '', '', '', '', '', l[6] ? today : '']);
+  const rows = seedList_().map((l, i) => [String(t + i), l[0], l[1], l[2], l[3], l[5] || '', l[6] || '', l[7] || 'TRUE', '', '', l[4] || '', '', '', '', '', l[6] ? today : '']);
   s.getRange(2, 1, rows.length, COLS).setValues(rows);
 }
 

@@ -1,5 +1,7 @@
 /**
- * Resource Portal — Code.gs (v3.4)
+ * Resource Portal — Code.gs (v3.5)
+ *
+ * เสิร์ฟหน้าเว็บได้ 2 แบบ: (1) Apps Script เสิร์ฟ Index.html เอง  (2) หน้าเว็บบน GitHub Pages (โฟลเดอร์ docs/) เรียก doPost/doGet?boot=1 เป็น JSON
  *
  * ชีตที่ใช้: DATA (ลิงก์) · custom (ผู้ดูแล + ตั้งค่าหน้าเว็บ) · USERS (ผู้ใช้ทั่วไป) · LOG (สถิติ)
  *            DEVICES (ค่าที่จำแยกเครื่อง) · TRASH (ถังขยะ) · AUDIT (ประวัติการแก้ไข) · NOTES (โน้ตลับที่เข้ารหัส)  — ชีตที่ยังไม่มีจะถูกสร้างให้เอง
@@ -10,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.4.0";
+const APP_VERSION = "3.5.0";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
@@ -235,7 +237,35 @@ function publicSettings_(st) {
 }
 function getFooter_() { return readSettings_().footer; }
 
-function doGet() {
+// ---------- JSON API (ให้หน้าเว็บที่โฮสต์บน GitHub Pages เรียกใช้) ----------
+// หน้าเว็บส่ง POST (Content-Type: text/plain) เป็น JSON {fn, args} แล้วได้ {ok, result} หรือ {ok:false, error} กลับมา
+// เรียกได้เฉพาะฟังก์ชันที่ลงชื่อไว้ในรายการนี้ (ฟังก์ชันตั้งค่า เช่น setup / installTriggers เรียกจากภายนอกไม่ได้)
+// สิทธิ์ของแต่ละฟังก์ชันยังตรวจด้วยโทเคนล็อกอินเหมือนเดิม
+function apiMap_() {
+  return { login, logout, getData, getStats, getSettings, saveSettings, uploadBackground, changePassword,
+           listAudit, getNote, saveNote, saveData, updateData, setActive, deleteData, listTrash, restoreData,
+           purgeData, emptyTrash, moveData, reorderData, renameCategory, moveCategory, listUsers, saveUser,
+           setUserActive, deleteUser, logClick, checkLinksNow, getPrefs, savePrefs };
+}
+function jsonOut_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e) {
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const fn = String(req.fn || ''), map = apiMap_();
+    if (!Object.prototype.hasOwnProperty.call(map, fn)) throw new Error("ไม่รู้จักคำสั่งนี้");
+    return jsonOut_({ ok: true, result: map[fn].apply(null, Array.isArray(req.args) ? req.args : []) });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
+}
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.boot) { // โหมด API: ค่าตั้งค่าหน้าเว็บ (ชื่อ/พื้นหลัง/ประกาศ ฯลฯ) สำหรับ GitHub Pages
+    try { return jsonOut_(Object.assign(publicSettings_(readSettings_()), { version: APP_VERSION })); }
+    catch (err) { return jsonOut_({ error: err && err.message ? err.message : String(err) }); }
+  }
   const pub = publicSettings_(readSettings_());
   const tmp = HtmlService.createTemplateFromFile('Index');
   tmp.bgCss = pub.bgCss; tmp.blurAmount = pub.blur;

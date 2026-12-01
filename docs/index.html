@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resource Portal</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+:root{--dynamic-bg-url:linear-gradient(135deg,#0d1f1a 0%,#10302a 45%,#0a1a24 100%);--blur-val:12px;--ov:0.50;--card-blur:6px;--card-bg:rgba(0,0,0,0.20);--ink:#f4f6f3;--mute:rgba(244,246,243,.64);--line:rgba(255,255,255,.17);--accent:#9be3c0}
+body{margin:0;font-family:'IBM Plex Sans Thai','Sarabun',sans-serif;color:var(--ink);min-height:100vh;background:#000}
+/* ชั้นพื้นหลังแบบ fixed แยกต่างหาก: ขนาดคงที่เท่าหน้าจอ ไม่ซูม/กระโดดเมื่อสลับหมวดหมู่ ความสูงหน้าเปลี่ยน หรือแถบเลื่อนโผล่/หาย */
+#bg{position:fixed;z-index:-1;top:0;left:0;width:100vw;height:100vh;height:100lvh;background:var(--dynamic-bg-url) center/cover no-repeat;transform:translateZ(0);pointer-events:none}
+body::before{content:"";position:fixed;inset:0;background:rgba(6,10,12,var(--ov,.5));backdrop-filter:blur(var(--blur-val));-webkit-backdrop-filter:blur(var(--blur-val));pointer-events:none}
+main{position:relative;max-width:920px;margin:0 auto;padding:clamp(32px,8vw,88px) 20px 110px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:3px}
+
+/* จุดเด่นเดียวของหน้า: ตัวอักษรหัวเรื่องเลื่อนขึ้นทีละตัวตอนโหลด */
+.title{display:flex;overflow:hidden;margin:0;padding-bottom:.1em;font-size:min(clamp(3.4rem,15vw,9rem),calc(min(100vw - 40px,880px) / (var(--n,6) * .68)));font-weight:200;line-height:1;letter-spacing:.04em}
+.title:not(.ready){visibility:hidden}
+.title span{display:inline-block;transform:translateY(110%);animation:up .9s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*70ms)}
+@keyframes up{to{transform:none}}
+@media (prefers-reduced-motion:reduce){.title span{animation:none;transform:none}}
+.sub{color:var(--mute);margin:12px 0 40px;font-weight:300}
+
+.banner{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:-16px 0 28px;padding:12px 16px;border:1px solid var(--line);border-left:4px solid var(--bc,#8ec5ff);border-radius:10px;background:rgba(255,255,255,.09);font-weight:300}
+.banner[hidden]{display:none}
+.banner.warn{--bc:#ffd479}.banner.danger{--bc:#f87171}
+.banner button{flex:none;border:0;background:none;color:var(--mute);cursor:pointer}
+
+.search{position:relative;margin-bottom:44px}
+.search input{width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font-size:1.25rem;font-weight:300;font-family:inherit;padding:14px 42px 14px 34px;outline:0;transition:border-color .2s}
+.search input::placeholder{color:var(--mute)}
+.search input:focus{border-color:var(--accent)}
+.search .fa-magnifying-glass{position:absolute;left:4px;top:50%;transform:translateY(-50%);color:var(--mute)}
+.qx{position:absolute;right:0;top:50%;transform:translateY(-50%);width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:var(--mute);cursor:pointer;display:none;align-items:center;justify-content:center;font-size:.8rem;transition:background .2s,color .2s}
+.qx.show{display:flex}
+.qx:hover{background:rgba(255,255,255,.22);color:var(--ink)}
+.flt{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:8px;margin:-24px 0 28px}
+.flt:empty{display:none}
+.fchip{padding:4px 14px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--mute);font:inherit;font-size:.8rem;cursor:pointer}
+.fchip small{margin-left:4px;opacity:.7}
+.fchip:hover:not(.on){color:var(--ink);border-color:var(--mute)}
+.fchip.on{background:var(--accent);border-color:var(--accent);color:#0b1f17}
+
+.sec{margin-bottom:44px}
+.sec h2{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px;font-size:1.05rem;font-weight:600;color:var(--ink)}
+.sec h2 span:last-child{font-size:.85rem;font-weight:300;color:var(--mute)}
+.hn::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:50%;background:var(--c,var(--accent))}
+.tabs{position:relative;z-index:2;display:flex;gap:8px;overflow-x:auto;margin:-20px 0 36px;padding-bottom:4px;scrollbar-width:none}
+.tabs:empty{display:none}
+.tab{flex:none;padding:6px 16px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--mute);font:inherit;font-size:.85rem;cursor:pointer;transition:background .2s,color .2s}
+.tab small{margin-left:4px;opacity:.7}
+.tab:hover:not(.on){color:var(--ink);border-color:var(--mute)}
+.tab.on{background:var(--ink);border-color:var(--ink);color:#0b1f17}
+.item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);box-shadow:inset 3px 0 0 var(--c,transparent);background-color:var(--card-bg);-webkit-backdrop-filter:blur(var(--card-blur));backdrop-filter:blur(var(--card-blur));transition:background-image .2s}
+.item:hover{background-image:linear-gradient(rgba(255,255,255,.08),rgba(255,255,255,.08))}
+.item.sel{background-image:linear-gradient(rgba(255,255,255,.15),rgba(255,255,255,.15))}
+.item[draggable=true]{cursor:grab}
+.item.dragging{opacity:.4}
+.item.dropb{box-shadow:inset 3px 0 0 var(--c,transparent),inset 0 3px 0 var(--accent)}
+.item.dropa{box-shadow:inset 3px 0 0 var(--c,transparent),inset 0 -3px 0 var(--accent)}
+/* ปุ่มลิงก์ที่ตั้งสีกรอบเอง */
+.item.cc{margin:8px 0;border:1px solid var(--c);border-radius:10px;box-shadow:inset 4px 0 0 var(--c)}
+.item.cc.dropb{box-shadow:inset 4px 0 0 var(--c),inset 0 3px 0 var(--accent)}
+.item.cc.dropa{box-shadow:inset 4px 0 0 var(--c),inset 0 -3px 0 var(--accent)}
+.main{display:block;min-width:0;padding:18px 8px 18px 18px;color:inherit;text-decoration:none}
+.t{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:1.2rem}
+.ico{font-size:1.15em;line-height:1}
+.d{display:block;margin-top:3px;color:var(--mute);font-size:.85rem;font-weight:300}
+.act{display:flex;align-items:center;gap:2px;padding-right:8px}
+.ic{width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);cursor:pointer}
+.ic:hover,.ic.on{color:var(--accent)}
+.ic:disabled{opacity:.25;color:var(--mute);cursor:default}
+@media (max-width:560px){.item.adm{grid-template-columns:1fr}.item.adm .act{padding:0 8px 10px 14px;flex-wrap:wrap;justify-content:flex-end}.item.adm .main{padding-bottom:8px}}
+.go{margin-left:6px;color:var(--mute);transition:transform .25s,color .25s}
+.item:hover .go{transform:translateX(4px);color:var(--accent)}
+.dot{width:8px;height:8px;border-radius:50%;background:#4ade80}
+.dot.maintenance{background:#fbbf24}.dot.down{background:#f87171}
+.tag{padding:2px 9px;border-radius:99px;background:var(--accent);color:#0b1f17;font-size:.7rem;font-weight:600}
+.off{opacity:.45}
+.empty{padding:48px 0;color:var(--mute);font-weight:300}
+.cp{padding:4px 14px;border:1px solid #ced4da;border-radius:99px;background:#fff;color:#495057;font-size:.85rem;cursor:pointer}
+.cp:hover{border-color:#212529}
+.cp.on{background:#212529;border-color:#212529;color:#fff}
+.modal-header.mh{padding:16px 24px 8px;border:0}
+.modal-header.mh h6{margin:0}
+.modal-body.mb4{padding:8px 24px 24px}
+.btn-close:focus{box-shadow:0 0 0 .2rem rgba(0,0,0,.15)}
+/* ป๊อปอัพล็อกอินแบบ Illustration: ภาพพื้นหลังด้านบน + ไอคอนวงกลมคาบขอบภาพ */
+.login-card{border:0;border-radius:20px;overflow:hidden}
+.login-hero{position:relative;height:clamp(120px,22vh,160px);background:var(--dynamic-bg-url) center/cover no-repeat #10302a}
+.login-hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,0) 45%,rgba(0,0,0,.12) 100%)}
+/* รอยตัดแบบคลื่น: SVG สีขาวซ้อนสองชั้นที่ขอบล่างของภาพ (ชั้นหลังโปร่งแสงให้ขอบนุ่มขึ้น) */
+.login-wave{position:absolute;left:0;bottom:-1px;z-index:1;display:block;width:100%;height:38px;pointer-events:none}
+.login-x{position:absolute;top:12px;right:12px;z-index:2;width:30px;height:30px;padding:0;border-radius:50%;background-color:rgba(255,255,255,.88);background-size:10px;opacity:1;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.login-badge{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:58px;height:58px;margin:-29px auto 0;border:4px solid #fff;border-radius:50%;background:#10302a;color:#9be3c0;font-size:1.15rem;box-shadow:0 6px 16px rgba(0,0,0,.22)}
+.login-body{padding:12px 24px 24px}
+/* มือถือ: ป๊อปอัพเล็กลง (กว้างไม่เกิน 280px, ภาพ/ไอคอน/ช่องกรอกเล็กลง) */
+@media (max-width:575.98px){
+  #loginModal .modal-dialog{max-width:280px;margin-left:auto;margin-right:auto}
+  .login-card{border-radius:16px}
+  .login-hero{height:96px}
+  .login-wave{height:28px}
+  .login-x{top:8px;right:8px;width:26px;height:26px;background-size:9px}
+  .login-badge{width:46px;height:46px;margin-top:-23px;border-width:3px;font-size:.95rem}
+  .login-body{padding:8px 18px 18px}
+  .login-body h6{font-size:.95rem}
+  .login-body .small{font-size:.75rem}
+  .login-body .form-control{padding:.38rem .9rem}
+  #loginGo.btn{padding:.4rem .75rem!important;font-size:.9rem}
+}
+/* กันเบราว์เซอร์มือถือ (โดยเฉพาะ iOS Safari) ซูมหน้าเองเมื่อแตะช่องกรอก: ซูมจะเกิดเมื่อตัวอักษรในช่องเล็กกว่า 16px
+   จึงบังคับ 16px เฉพาะอุปกรณ์จอสัมผัส โดยไม่ปิดการซูมด้วยนิ้วของผู้ใช้ และไม่กระทบขนาดหน้าเว็บ */
+@media (pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select,textarea,
+  .form-control,.form-control-sm,.form-select{font-size:16px!important}
+}
+/* มือถือแนวนอน: ลดความสูงภาพให้ป๊อปอัพไม่ล้นจอ */
+@media (max-height:480px){.login-hero{height:64px}.login-wave{height:22px}.login-body{padding-bottom:14px}}
+.set-sec{margin:2px 0 8px;font-size:.8rem;font-weight:600;color:#6c757d}
+.ib{width:34px;height:34px;border:1px solid #dee2e6;border-radius:8px;background:#fff;font-size:1.05rem;cursor:pointer;line-height:1}
+.ib:hover{border-color:#212529}
+.sw{position:relative;display:inline-block;width:28px;height:28px;margin:0;padding:0;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #ced4da;cursor:pointer}
+.sw.on{box-shadow:0 0 0 2px #212529}
+.sw-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+/* แผงปรับแต่งหน้าตา: ไม่มีฉากหลังมืด หน้าเว็บจริงด้านหลังมองเห็นและเปลี่ยนตามทันที (จอกว้าง = แผงด้านขวา, มือถือ = แผงด้านล่าง) */
+.look-panel{top:0;right:0;width:360px;max-width:100%;color:#212529;box-shadow:-8px 0 30px rgba(0,0,0,.35);transform:translateX(100%)}
+.look-panel .range-row{display:flex;justify-content:space-between;font-size:.8rem;color:#6c757d}
+@media (max-width:768px){.look-panel{top:auto;left:0;right:0;width:100%;height:52vh;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.35);transform:translateY(100%)}}
+
+/* เครื่องมือผู้ดูแล (หน้าต่าง) */
+.urow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #dee2e6}
+.urow.off{opacity:.5}
+.ic-d{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:none;color:#6c757d;cursor:pointer}
+.ic-d:hover{color:#212529;background:#f1f3f5}
+.ic-d:disabled{opacity:.3;cursor:default}
+.ulinks{max-height:190px;overflow:auto;border:1px solid #dee2e6;border-radius:8px;padding:4px 10px;margin-bottom:10px}
+.ul-c{margin:8px 0 2px;font-size:.75rem;font-weight:600;color:#6c757d}
+.ulk{display:flex;align-items:center;gap:8px;margin:0;padding:3px 0;font-size:.9rem;cursor:pointer}
+.kpi{display:flex;gap:10px;margin-bottom:16px}
+.kpi div{flex:1;padding:10px 12px;border-radius:10px;background:#f1f3f5;text-align:center}
+.kpi b{display:block;font-size:1.4rem}.kpi small{color:#6c757d}
+.bars{display:flex;align-items:flex-end;gap:4px;height:96px;margin-bottom:18px}
+.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.bar i{display:block;width:100%;min-height:2px;border-radius:3px 3px 0 0;background:#198754}
+.bar small{font-size:.6rem;color:#6c757d}
+#qr{display:inline-block;padding:8px;background:#fff;border:1px solid #dee2e6;border-radius:8px}
+#qr canvas{display:none}
+/* โน้ตลับ: ฟอนต์ monospace อ่านรหัสผ่านง่าย + เบลอข้อความไว้ก่อนจนกว่าจะแตะ/กดแสดง */
+.note-area{min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9rem;transition:filter .2s}
+.note-area.hid{filter:blur(6px);user-select:none}
+/* โหมดอ่านเต็มจอ: ใช้ .modal-fullscreen ของ Bootstrap แล้วให้ช่องโน้ตขยายเต็มพื้นที่ที่เหลือ */
+#noteDlg.modal-fullscreen .modal-content{border-radius:0}
+#noteDlg.modal-fullscreen .note-body{display:flex;flex-direction:column;min-height:0;padding-bottom:16px}
+#noteDlg.modal-fullscreen .note-area{flex:1 1 auto;min-height:0;resize:none;font-size:1.05rem;line-height:1.6}
+
+/* แอนิเมชันหลังล็อกอิน: หน้าเว็บถูกดูดเข้ากรอบยืนยันตัวตน แล้วหน้าใหม่ค่อยปรากฏ */
+@keyframes barIn{0%{opacity:0;transform:translateY(-16px) scale(.97);box-shadow:0 0 0 rgba(155,227,192,0)}55%{box-shadow:0 0 44px rgba(155,227,192,.4)}100%{opacity:1;transform:none;box-shadow:0 0 0 rgba(155,227,192,0)}}
+#admin.pop{animation:barIn .9s .35s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rowIn{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:none}}
+#grid.rowin .item{animation:rowIn .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--k,0)*45ms + .25s)}
+@media (prefers-reduced-motion:reduce){#admin.pop,#grid.rowin .item{animation:none}}
+/* เนื้อหาแสดงหลังชื่อหัวเรื่องเล่นเอฟเฟกต์เสร็จ: .pre = ซ่อนรอ, .staged = ไล่แสดงทีละส่วน (มีตัวสำรอง: ถ้า JS ไม่ทำงาน เนื้อหาจะโผล่เองหลัง 4 วินาที) */
+@keyframes stageIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes preSafe{to{opacity:1;transform:none;pointer-events:auto}}
+main.pre>:not(.title){opacity:0;transform:translateY(14px);pointer-events:none;animation:preSafe 0s 4s forwards}
+main.staged>:not(.title){animation:stageIn .65s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--s,0)*90ms)}
+@media (prefers-reduced-motion:reduce){main.pre>:not(.title){opacity:1;transform:none;pointer-events:auto;animation:none}main.staged>:not(.title){animation:none}}
+/* Genie effect: ชั้นซ้อนที่หั่นหน้าจอเป็นแถบแนวนอนหลายสิบแถบ แต่ละแถบถูกบีบ/เลื่อนต่างกันเพื่อให้หน้าเว็บบิดเบี้ยวเข้าหากรอบ */
+#genie{position:fixed;inset:0;z-index:30;overflow:hidden;pointer-events:none}
+#genie .gs{position:absolute;left:0;overflow:hidden;transform-origin:0 0;will-change:transform,opacity;backface-visibility:hidden}
+#genie .gi{position:absolute;left:0}
+#genie *{animation:none!important;transition:none!important}
+#genie .title span{transform:none!important}
+#genie .item,#genie footer{-webkit-backdrop-filter:none;backdrop-filter:none}
+#admin{position:relative;z-index:25;display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:32px;padding:10px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.08);font-size:.85rem}
+footer{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:10px 16px;background:rgba(0,0,0,.25);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+.fc{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:920px;margin:0 auto;font-size:.75rem}
+.fc small{opacity:.45;white-space:nowrap}
+#foot{flex:1;text-align:center;color:var(--mute);font-weight:300;letter-spacing:.08em}
+body.adm #foot{cursor:pointer;text-decoration:underline dotted}
+.access-btn{background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap}
+#busy{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);backdrop-filter:blur(12px)}
+.btn-loading{position:relative!important;color:transparent!important;pointer-events:none}
+.btn-loading::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="busy"><div class="spinner-border text-light"></div></div>
+<div id="bg"></div>
+
+<main class="pre">
+  <h1 class="title" id="ttl" aria-label="PORTAL"></h1>
+  <p class="sub" id="sub">ศูนย์รวมลิงก์ที่ใช้ในแผนก</p>
+
+  <div id="banner" class="banner" role="status" hidden><span id="banTxt"></span><button type="button" id="banX" aria-label="ปิดประกาศ"><i class="fas fa-xmark"></i></button></div>
+
+  <div id="admin">
+    <span><i class="fas fa-user-gear me-2"></i>ผู้ดูแล · เข้าชม <b id="sv">0</b> ครั้ง</span>
+    <span class="d-flex align-items-center gap-1">
+      <button class="btn btn-light btn-sm rounded-pill px-3" onclick="openForm()">เพิ่มลิงก์</button>
+      <span class="dropdown">
+        <button class="btn btn-outline-light btn-sm rounded-pill px-3" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-screwdriver-wrench me-1"></i>เครื่องมือ</button>
+        <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
+          <li><button class="dropdown-item" onclick="openTool('users')"><i class="fas fa-users fa-fw me-2"></i>ผู้ใช้งานและสิทธิ์การเข้าถึง</button></li>
+          <li><button class="dropdown-item" onclick="openTool('stats')"><i class="fas fa-chart-column fa-fw me-2"></i>สถิติ</button></li>
+          <li><button class="dropdown-item" onclick="openTool('cats')"><i class="fas fa-layer-group fa-fw me-2"></i>จัดการหมวดหมู่</button></li>
+          <li><button class="dropdown-item" onclick="openTool('trash')"><i class="fas fa-trash-can-arrow-up fa-fw me-2"></i>ถังขยะ</button></li>
+          <li><button class="dropdown-item" onclick="openTool('audit')"><i class="fas fa-clock-rotate-left fa-fw me-2"></i>ประวัติการแก้ไข</button></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button class="dropdown-item" onclick="openLook()"><i class="fas fa-wand-magic-sparkles fa-fw me-2"></i>ปรับแต่งหน้าตา</button></li>
+          <li><button class="dropdown-item" onclick="openSettings()"><i class="fas fa-gear fa-fw me-2"></i>ตั้งค่าหน้าเว็บ</button></li>
+        </ul>
+      </span>
+      <button id="logoutBtn" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="doLogout()">ออก</button>
+    </span>
+  </div>
+
+  <div class="search">
+    <i class="fas fa-magnifying-glass"></i>
+    <input id="q" type="text" inputmode="search" enterkeyhint="search" placeholder="ค้นหาระบบ ชื่อย่อ หรือคำสำคัญ" autocomplete="off" aria-label="ค้นหา">
+    <button id="qx" class="qx" type="button" aria-label="ล้างการค้นหา" title="ล้าง"><i class="fas fa-xmark"></i></button>
+  </div>
+
+  <div id="flt" class="flt"></div>
+  <div id="tabs" class="tabs"></div>
+  <div id="loader" class="py-5 text-center"><div class="spinner-border text-light opacity-50"></div></div>
+  <div id="grid"></div>
+</main>
+
+<footer><div class="fc">
+  <small>v</small>
+  <div id="foot" data-t="Health, Safety & Environmental" title="ตั้งค่า">Health, Safety & Environmental</div>
+  <button id="loginBtn" class="access-btn" onclick="loginClick()">เข้าสู่ระบบ</button>
+</div></footer>
+
+<div class="modal fade" id="loginModal" tabindex="-1"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content text-dark shadow-lg login-card">
+  <div class="login-hero">
+    <button type="button" class="btn-close login-x" data-bs-dismiss="modal" aria-label="ปิด"></button>
+    <svg class="login-wave" viewBox="0 0 400 38" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <path d="M0,16 C50,2 100,2 150,14 C210,28 270,30 330,16 C360,9 382,8 400,12 L400,38 L0,38 Z" fill="#fff" fill-opacity=".5"/>
+      <path d="M0,26 C60,12 120,12 190,24 C250,34 320,30 400,20 L400,38 L0,38 Z" fill="#fff"/>
+    </svg>
+  </div>
+  <div class="login-badge"><i class="fas fa-lock"></i></div>
+  <div class="modal-body login-body text-center">
+    <h6 class="fw-bold mb-1">ยืนยันตัวตน</h6>
+    <div class="small text-muted mb-3">เข้าสู่ระบบเพื่อดูลิงก์ตามสิทธิ์ของคุณ</div>
+    <input type="text" id="userInput" class="form-control rounded-pill mb-2" placeholder="ชื่อผู้ใช้งาน" autocomplete="username">
+    <input type="password" id="passInput" class="form-control rounded-pill mb-3" placeholder="รหัสผ่าน" autocomplete="current-password">
+    <button id="loginGo" class="btn btn-dark w-100 rounded-pill py-2" onclick="doLogin()">ตกลง</button>
+  </div>
+</div></div></div>
+
+<div class="modal fade" id="formModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content text-dark shadow-lg">
+  <div class="modal-header mh"><h6 class="fw-bold" id="formTitle">เพิ่มลิงก์</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+  <div class="modal-body mb4">
+  <form id="f">
+    <input type="hidden" name="id">
+    <div class="row g-2 mb-1">
+      <div class="col-4"><input name="icon" id="fIcon" class="form-control" placeholder="ไอคอน" maxlength="8" autocomplete="off"></div>
+      <div class="col-8"><input name="title" class="form-control" placeholder="ชื่อระบบ" required></div>
+    </div>
+    <div id="icoPick" class="d-flex flex-wrap gap-1 mb-2"></div>
+    <textarea name="desc" class="form-control mb-2" placeholder="รายละเอียดสั้นๆ"></textarea>
+    <input name="link" type="url" class="form-control mb-2" placeholder="ลิงก์ https://..." required>
+    <label class="small text-muted">หมวดหมู่ (เลือกหรือระบุเอง)</label>
+    <input type="hidden" name="category">
+    <div id="catPick" class="d-flex flex-wrap gap-2 mb-2"></div>
+    <input id="catOther" class="form-control mb-2" placeholder="พิมพ์ชื่อหมวดหมู่ใหม่" style="display:none">
+    <label class="small text-muted">ใครเห็นลิงก์นี้ได้ (เลือกได้หลายกลุ่ม)</label>
+    <input type="hidden" name="access">
+    <div id="accPick" class="d-flex flex-wrap gap-2 mb-2"></div>
+    <label class="small text-muted">สีกรอบของปุ่มลิงก์นี้</label>
+    <input type="hidden" name="color">
+    <div id="colPick" class="d-flex flex-wrap align-items-center gap-2 mb-2"></div>
+    <div class="row g-2 mb-2">
+      <div class="col"><select name="status" class="form-select"><option value="">ไม่แสดงสถานะ</option><option value="ok">ใช้งานได้ปกติ</option><option value="maintenance">กำลังปรับปรุง</option><option value="down">ใช้งานไม่ได้</option></select></div>
+      <div class="col"><select name="tag" class="form-select"><option value="">ไม่มีป้าย</option><option value="new">ใหม่</option><option value="updated">อัปเดต</option></select></div>
+    </div>
+    <div class="row g-2 mb-3">
+      <div class="col"><label class="small text-muted">เริ่มแสดง</label><input name="start" type="date" class="form-control"></div>
+      <div class="col"><label class="small text-muted">ซ่อนหลังวันที่</label><input name="end" type="date" class="form-control"></div>
+    </div>
+    <button type="submit" id="saveBtn" class="btn btn-primary w-100 rounded-pill py-2">บันทึก</button>
+  </form>
+  </div>
+</div></div></div>
+
+<div class="modal fade" id="setModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content text-dark shadow-lg">
+  <div class="modal-header mh"><h6 class="fw-bold"><i class="fas fa-gear me-2"></i>ตั้งค่าหน้าเว็บ</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+  <div class="modal-body mb4">
+
+  <div class="set-sec">ประกาศด้านบนหน้า</div>
+  <input id="sBan" class="form-control mb-2" maxlength="200" placeholder="ข้อความประกาศ (เว้นว่าง = ไม่แสดง)" autocomplete="off">
+  <div class="row g-2 mb-3">
+    <div class="col"><select id="sBanLv" class="form-select"><option value="info">ข้อมูล (ฟ้า)</option><option value="warn">เฝ้าระวัง (เหลือง)</option><option value="danger">เร่งด่วน (แดง)</option></select></div>
+    <div class="col"><input id="sBanTo" type="date" class="form-control" title="แสดงถึงวันที่ (เว้นว่าง = ไม่หมดอายุ)"></div>
+  </div>
+
+  <button type="button" class="btn btn-outline-dark w-100 rounded-pill py-2 mb-3" onclick="openLook()"><i class="fas fa-wand-magic-sparkles me-1"></i>ปรับแต่งหน้าตา (พื้นหลัง / ความเบลอ / ปุ่มลิงก์)</button>
+
+  <div class="set-sec">ข้อความ</div>
+  <label class="small text-muted">หัวเรื่องตัวใหญ่ (สูงสุด 12 ตัวอักษร)</label>
+  <input id="sTitle" class="form-control mb-2" maxlength="12" autocomplete="off">
+  <label class="small text-muted">คำอธิบายใต้หัวเรื่อง</label>
+  <input id="sSub" class="form-control mb-2" maxlength="80" autocomplete="off">
+  <label class="small text-muted">ข้อความท้ายหน้า</label>
+  <input id="sFoot" class="form-control mb-3" maxlength="80" autocomplete="off">
+  <div class="set-sec mt-2">ป้าย “ใหม่ / อัปเดต”</div>
+  <label class="small text-muted">หายไปเองหลังจากตั้งป้ายครบ (วัน) — ใส่ 0 = ไม่หมดอายุ</label>
+  <input id="sNew" type="number" min="0" max="365" step="1" class="form-control mb-3">
+  <button type="button" id="sSave" class="btn btn-primary w-100 rounded-pill py-2">บันทึกการตั้งค่า</button>
+
+  <hr class="my-4">
+  <div class="set-sec">QR Code ของพอร์ทัล</div>
+  <div class="d-flex gap-3 align-items-center mb-2">
+    <div id="qr"></div>
+    <div class="small">
+      <div id="qrUrl" class="text-break text-muted mb-2"></div>
+      <button type="button" id="qrCopy" class="btn btn-outline-dark btn-sm rounded-pill px-3 me-1">คัดลอกลิงก์</button>
+      <button type="button" id="qrDl" class="btn btn-outline-dark btn-sm rounded-pill px-3">ดาวน์โหลด QR</button>
+    </div>
+  </div>
+  <div class="small text-muted">เพิ่มลงหน้าจอโฮมมือถือ: เปิดลิงก์ในเบราว์เซอร์ → เมนูแชร์ (iOS) หรือ ⋮ (Android) → “เพิ่มลงในหน้าจอโฮม”</div>
+
+  <hr class="my-4">
+  <div class="set-sec">เปลี่ยนรหัสผ่านผู้ดูแล</div>
+  <input type="password" id="sPw1" class="form-control mb-2" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)" autocomplete="new-password">
+  <input type="password" id="sPw2" class="form-control mb-2" placeholder="ยืนยันรหัสผ่านใหม่" autocomplete="new-password">
+  <button type="button" id="sPwGo" class="btn btn-outline-dark w-100 rounded-pill py-2">เปลี่ยนรหัสผ่าน</button>
+  </div>
+</div></div></div>
+
+<div class="modal fade" id="noteModal" tabindex="-1" data-bs-backdrop="static"><div id="noteDlg" class="modal-dialog modal-dialog-centered"><div class="modal-content text-dark shadow-lg">
+  <div class="modal-header mh"><h6 class="fw-bold"><i class="fas fa-key me-2"></i>โน้ตลับ</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+  <div class="modal-body mb4 note-body">
+    <div class="fw-semibold text-truncate" id="noteFor"></div>
+    <div class="small text-muted mb-2">เข้ารหัสก่อนบันทึกลงชีต และมีเฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เปิดอ่านได้ (ทุกครั้งที่เปิดดูจะบันทึกในประวัติการแก้ไข)</div>
+    <textarea id="noteText" class="form-control note-area mb-1" maxlength="2000" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="เช่น ชื่อผู้ใช้ / รหัสผ่าน / ข้อมูลช่วยจำ"></textarea>
+    <div class="d-flex justify-content-between small text-muted mb-3"><span id="noteMeta"></span><span><b id="noteN">0</b> / 2000</span></div>
+    <div class="d-flex gap-2">
+      <button type="button" id="noteSave" class="btn btn-primary rounded-pill flex-grow-1">บันทึก</button>
+      <button type="button" id="noteFull" class="btn btn-outline-secondary rounded-pill px-3" title="อ่านแบบเต็มจอ" aria-label="อ่านโน้ตแบบเต็มจอ"><i class="fas fa-expand"></i></button>
+      <button type="button" id="noteShow" class="btn btn-outline-secondary rounded-pill px-3" title="แสดง / ซ่อน" aria-label="แสดงหรือซ่อนโน้ต"><i class="fas fa-eye"></i></button>
+      <button type="button" id="noteCopy" class="btn btn-outline-secondary rounded-pill px-3" title="คัดลอกโน้ต" aria-label="คัดลอกโน้ต"><i class="fas fa-copy"></i></button>
+    </div>
+  </div>
+</div></div></div>
+
+<div class="modal fade" id="toolModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg"><div class="modal-content text-dark shadow-lg">
+  <div class="modal-header mh"><h6 class="fw-bold" id="toolTitle"></h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+  <div class="modal-body mb4"><div id="toolBody"></div></div>
+</div></div></div>
+
+<div class="offcanvas look-panel" tabindex="-1" id="lookPanel" data-bs-backdrop="false" data-bs-scroll="true" aria-labelledby="lookTitle">
+  <div class="offcanvas-header pb-1"><h6 class="offcanvas-title fw-bold" id="lookTitle"><i class="fas fa-wand-magic-sparkles me-2"></i>ปรับแต่งหน้าตา</h6><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="ปิด"></button></div>
+  <div class="offcanvas-body pt-1">
+    <div class="small text-muted mb-3">หน้าเว็บด้านหลังคือตัวอย่างจริง ปรับแล้วเห็นผลทันที ถ้าปิดโดยไม่กด “บันทึก” จะย้อนกลับเป็นค่าเดิม</div>
+
+    <div class="set-sec">พื้นหลัง</div>
+    <input id="lkImg" class="form-control form-control-sm mb-2" placeholder="รหัสไฟล์ / ลิงก์แชร์ Google Drive / https://… (เว้นว่าง = ไล่สี)" autocomplete="off">
+    <div class="d-flex gap-2 mb-1">
+      <button type="button" id="lkUp" class="btn btn-outline-dark btn-sm rounded-pill px-3"><i class="fas fa-upload me-1"></i>อัปโหลดภาพ</button>
+      <button type="button" id="lkClr" class="btn btn-outline-secondary btn-sm rounded-pill px-3">ล้างภาพ</button>
+      <input type="file" id="lkFile" accept="image/*" hidden>
+    </div>
+    <div id="lkImgMsg" class="small text-muted mb-2"></div>
+    <div class="range-row"><span>ความเบลอของพื้นหลัง</span><span><b id="lkBlurV">12</b> px</span></div>
+    <input id="lkBlur" type="range" min="0" max="60" step="1" class="form-range mb-1">
+    <div class="range-row"><span>ความมืดของฉากหลัง</span><span><b id="lkOvV">50</b> %</span></div>
+    <input id="lkOv" type="range" min="0" max="90" step="1" class="form-range mb-3">
+
+    <div class="set-sec">ปุ่มลิงก์</div>
+    <div class="range-row"><span>ความเบลอของปุ่ม</span><span><b id="lkCBlurV">6</b> px</span></div>
+    <input id="lkCBlur" type="range" min="0" max="30" step="1" class="form-range mb-1">
+    <div class="range-row"><span>สีพื้นปุ่ม</span><span></span></div>
+    <div id="lkColors" class="d-flex flex-wrap align-items-center gap-2 mb-2"></div>
+    <div class="range-row"><span>ความเข้มของสีพื้นปุ่ม</span><span><b id="lkCAlphaV">20</b> %</span></div>
+    <input id="lkCAlpha" type="range" min="0" max="90" step="1" class="form-range mb-3">
+
+    <div class="d-flex gap-2 pb-2">
+      <button type="button" id="lkSave" class="btn btn-primary rounded-pill flex-grow-1">บันทึก</button>
+      <button type="button" id="lkReset" class="btn btn-outline-secondary rounded-pill px-3">ค่าเริ่มต้น</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="shim.js"></script>
+<script src="loader.js"></script>
+</body>
+</html>

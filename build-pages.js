@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+/**
+ * build-pages.js — สร้างหน้าเว็บสำหรับ GitHub Pages (โฟลเดอร์ docs/) จาก Index.html
+ *
+ * ใช้: node build-pages.js
+ *
+ * Index.html ยังเป็นไฟล์ต้นฉบับเดียว (Apps Script เสิร์ฟไฟล์นี้ได้ตามเดิม) สคริปต์นี้
+ *  - แทนที่แท็กเทมเพลตของ Apps Script (<?= ?> / <?!= ?>) ด้วยค่าเริ่มต้น
+ *  - แยกสคริปต์หลักเป็น docs/app.js
+ *  - สร้าง docs/shim.js ที่จำลอง google.script.run ด้วย fetch() ไปยัง Web App (JSON API ใน Code.gs)
+ *  - สร้าง docs/config.js ถ้ายังไม่มี (ใส่ URL ของ Web App ที่นี่) — ไม่เขียนทับไฟล์เดิม
+ * หลังแก้ Index.html ให้รันสคริปต์นี้ใหม่แล้ว commit โฟลเดอร์ docs/
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = __dirname, OUT = path.join(ROOT, 'docs');
+const DEF = {
+  bgCss: 'linear-gradient(135deg,#0d1f1a 0%,#10302a 45%,#0a1a24 100%)',
+  blur: '12px', overlay: '0.50', cardBlur: '6px', cardBg: 'rgba(0,0,0,0.20)',
+  title: 'PORTAL', sub: 'ศูนย์รวมลิงก์ที่ใช้ในแผนก', footer: 'Health, Safety & Environmental'
+};
+
+let html = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8').replace(/\r\n/g, '\n'); // ไฟล์ต้นฉบับอาจเป็น CRLF
+
+// 1) แยกสคริปต์หลัก (บล็อก <script> ที่ไม่มี src)
+const m = /<script>\n([\s\S]*?)\n<\/script>/.exec(html);
+if (!m) throw new Error('ไม่พบสคริปต์หลักใน Index.html');
+let app = m[1];
+if (!app.includes('const BOOT = <?!= boot ?>;')) throw new Error('ไม่พบ const BOOT ในสคริปต์หลัก');
+app = app.replace('const BOOT = <?!= boot ?>;', 'const BOOT = window.__BOOT__;');
+html = html.replace(m[0], [
+  '<script src="config.js"></script>',
+  '<script src="shim.js"></script>',
+  '<script src="loader.js"></script>'
+].join('\n'));
+
+// 2) แทนที่แท็กเทมเพลตที่เหลือ
+const TPL = {
+  bgCss: DEF.bgCss, blurAmount: DEF.blur, overlayVal: DEF.overlay, cardBlurPx: DEF.cardBlur, cardBgCss: DEF.cardBg,
+  pageTitle: DEF.title, pageSub: DEF.sub, footerText: DEF.footer, version: ''
+};
+html = html.replace(/<\?!?=\s*(\w+)\s*\?>/g, (all, k) => {
+  if (!(k in TPL)) throw new Error('แท็กเทมเพลตที่ไม่รู้จัก: ' + all);
+  return TPL[k];
+});
+if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลือแท็กเทมเพลตของ Apps Script');
+
+// 3) ส่วนหัวที่ Apps Script เคยเติมให้เอง
+html = html.replace('<meta charset="utf-8">',
+  '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Resource Portal</title>');
+
+const SHIM = `/* จำลอง google.script.run / url / history ด้วย fetch() ไปยัง Apps Script Web App (สร้างโดย build-pages.js) */
+(function () {
+  function call(fn, args) {
+    const api = window.PORTAL_API;
+    if (!api || /PASTE/.test(api)) return Promise.reject(new Error('ยังไม่ได้ตั้งค่า URL ของ Web App ในไฟล์ config.js'));
+    // ใช้ text/plain เพื่อไม่ให้เบราว์เซอร์ส่ง CORS preflight (Apps Script ตอบ OPTIONS ไม่ได้)
+    return fetch(api, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง');
+        var res = j.result;
+        // QR Code ของพอร์ทัลควรชี้ไปที่หน้าเว็บนี้ ไม่ใช่ URL ของ Apps Script
+        if (fn === 'getSettings' && res && !res.error) res.appUrl = location.origin + location.pathname;
+        return res;
+      });
+  }
+  function runner(ok, no) {
+    return new Proxy({}, { get: function (_, name) {
+      if (name === 'withSuccessHandler') return function (f) { return runner(f, no); };
+      if (name === 'withFailureHandler') return function (f) { return runner(ok, f); };
+      return function () {
+        var args = Array.prototype.slice.call(arguments);
+        call(String(name), args).then(
+          function (r) { if (ok) ok(r); },
+          function (e) { if (no) no(e); else console.error(e); });
+      };
+    } });
+  }
+  window.google = { script: {
+    run: runner(null, null),
+    url: { getLocation: function (cb) { cb({ hash: location.hash.replace(/^#/, ''), parameter: {} }); } },
+    history: { replace: function (s, t, q) { try { history.replaceState(null, '', location.pathname + location.search + (q ? '#' + q : '')); } catch (e) {} } }
+  } };
+})();
+`;
+
+const LOADER = `/* โหลดค่าตั้งค่าหน้าเว็บจาก Apps Script (doGet?boot=1) แล้วจึงเริ่มแอป (สร้างโดย build-pages.js) */
+(function () {
+  var DEF = ${JSON.stringify({ bgCss: DEF.bgCss, defBg: DEF.bgCss, blur: DEF.blur, overlay: 50, cardBlur: DEF.cardBlur, cardBg: DEF.cardBg,
+    footer: DEF.footer, title: DEF.title, sub: DEF.sub, banner: null, version: '' })};
+  function start(b) {
+    var st = document.documentElement.style;
+    st.setProperty('--dynamic-bg-url', b.bgCss);
+    st.setProperty('--blur-val', b.blur);
+    st.setProperty('--ov', b.overlay / 100);
+    st.setProperty('--card-blur', b.cardBlur);
+    st.setProperty('--card-bg', b.cardBg);
+    document.getElementById('sub').textContent = b.sub;
+    var f = document.getElementById('foot'); f.textContent = b.footer; f.dataset.t = b.footer;
+    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + (b.version || '');
+    window.__BOOT__ = b;
+    var s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
+  }
+  var api = window.PORTAL_API;
+  if (!api || /PASTE/.test(api)) {
+    document.getElementById('loader').innerHTML = '<div class="empty">ยังไม่ได้ตั้งค่า URL ของ Web App — แก้ไฟล์ docs/config.js</div>';
+    start(DEF); return;
+  }
+  fetch(api + (api.indexOf('?') < 0 ? '?' : '&') + 'boot=1', { redirect: 'follow' })
+    .then(function (r) { return r.json(); })
+    .then(function (b) { if (!b || b.error || !b.title) throw new Error('boot'); start(b); })
+    .catch(function () { start(DEF); }); // โหลดค่าตั้งค่าไม่ได้ → ใช้ค่าเริ่มต้น แล้วแอปจะแจ้งข้อผิดพลาดตอนโหลดข้อมูลเอง
+})();
+`;
+
+const CONFIG = `// ใส่ URL ของ Web App ที่ Deploy จาก Apps Script (ลงท้ายด้วย /exec)
+// Apps Script → Deploy → Manage deployments → คัดลอก "Web app URL"
+window.PORTAL_API = 'https://script.google.com/macros/s/PASTE_DEPLOYMENT_ID/exec';
+`;
+
+fs.mkdirSync(OUT, { recursive: true });
+fs.writeFileSync(path.join(OUT, 'index.html'), html);
+fs.writeFileSync(path.join(OUT, 'app.js'), app + '\n');
+fs.writeFileSync(path.join(OUT, 'shim.js'), SHIM);
+fs.writeFileSync(path.join(OUT, 'loader.js'), LOADER);
+fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
+if (!fs.existsSync(path.join(OUT, 'config.js'))) fs.writeFileSync(path.join(OUT, 'config.js'), CONFIG);
+console.log('สร้าง docs/ เรียบร้อย: index.html, app.js, shim.js, loader.js' + (fs.existsSync(path.join(OUT, 'config.js')) ? ', config.js' : ''));
