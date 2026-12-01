@@ -14,12 +14,13 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1f1a">
+<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <style>
 :root{--dynamic-bg-url:linear-gradient(135deg,#0d1f1a 0%,#10302a 45%,#0a1a24 100%);--blur-val:12px;--ov:0.50;--card-blur:6px;--card-bg:rgba(0,0,0,0.20);--ink:#f4f6f3;--mute:rgba(244,246,243,.64);--line:rgba(255,255,255,.17);--accent:#9be3c0}
-body{margin:0;font-family:'IBM Plex Sans Thai','Sarabun',sans-serif;color:var(--ink);min-height:100vh;background:var(--page-bg,#0d1f1a)}
+body{margin:0;font-family:'IBM Plex Sans Thai','Sarabun',sans-serif;color:var(--ink);min-height:100vh;background:var(--page-edge,var(--page-bg,#0d1f1a))}
 /* ชั้นพื้นหลังแบบ fixed แยกต่างหาก: ขนาดคงที่เท่าหน้าจอ ไม่ซูม/กระโดดเมื่อสลับหมวดหมู่ ความสูงหน้าเปลี่ยน หรือแถบเลื่อนโผล่/หาย */
 #bg{position:fixed;z-index:-1;top:0;left:0;width:100vw;height:100vh;height:100lvh;background:var(--dynamic-bg-url) center/cover no-repeat;transform:translateZ(0);pointer-events:none}
 body::before{content:"";position:fixed;inset:0;background:rgba(6,10,12,var(--ov,.5));backdrop-filter:blur(var(--blur-val));-webkit-backdrop-filter:blur(var(--blur-val));pointer-events:none}
@@ -197,9 +198,9 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 .btn-loading{position:relative!important;color:transparent!important;pointer-events:none}
 .btn-loading::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 120px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */
-#bg{top:-120px;height:calc(100vh + 240px);height:calc(100lvh + 240px)}
-body::before{inset:-120px 0}
+/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */
+#bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}
+body::before{inset:-320px 0}
 </style>
 </head>
 <body>

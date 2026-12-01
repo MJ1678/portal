@@ -49,11 +49,11 @@ if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลื�
 // 2.1) ปรับเฉพาะเวอร์ชัน GitHub Pages ให้เหมาะกับ iPhone / จอยาว
 if (!html.includes('min-height:100vh;background:#000}')) throw new Error('ไม่พบกฎ body ใน Index.html');
 // สีพื้นของหน้า (วาดทั้งผืน รวมถึงใต้แถบสถานะและตอนเลื่อนเกินขอบ) — loader.js ตั้ง --page-bg ให้ตรงกับสีบนสุดของภาพพื้นหลัง
-html = html.replace('min-height:100vh;background:#000}', 'min-height:100vh;background:var(--page-bg,#0d1f1a)}');
+html = html.replace('min-height:100vh;background:#000}', 'min-height:100vh;background:var(--page-edge,var(--page-bg,#0d1f1a))}');
 html = html.replace('</style>\n</head>', [
-  '/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 120px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */',
-  '#bg{top:-120px;height:calc(100vh + 240px);height:calc(100lvh + 240px)}',
-  'body::before{inset:-120px 0}',
+  '/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */',
+  '#bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}',
+  'body::before{inset:-320px 0}',
   '</style>\n</head>'
 ].join('\n'));
 
@@ -73,7 +73,9 @@ html = html.replace('<meta charset="utf-8">', [
   '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
   '<link rel="manifest" href="manifest.webmanifest">',
-  '<meta name="theme-color" content="#0d1f1a">'
+  '<meta name="theme-color" content="#0d1f1a">',
+  // ใช้สีที่จำไว้จากครั้งก่อนทันที (ก่อนวาดหน้าแรก) เพื่อไม่ให้แถบบน/ล่างกระพริบเป็นสีอื่นตอนรีเฟรช
+  '<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>'
 ].join('\n'));
 
 const MANIFEST = {
@@ -127,10 +129,12 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
   var DEF = ${JSON.stringify({ bgCss: DEF.bgCss, defBg: DEF.bgCss, blur: DEF.blur, overlay: 50, cardBlur: DEF.cardBlur, cardBg: DEF.cardBg,
     footer: DEF.footer, title: DEF.title, sub: DEF.sub, banner: null, version: '' })};
   function hex(n) { n = Math.max(0, Math.min(255, Math.round(n))); return (n < 16 ? '0' : '') + n.toString(16); }
-  function applyChrome(rgb) { // สีบนสุดของพื้นหลัง (หลังทับฉากหลังมืดแล้ว) -> แถบสถานะ/แถบเบราว์เซอร์ของมือถือ
-    var c = '#' + hex(rgb[0]) + hex(rgb[1]) + hex(rgb[2]);
-    document.documentElement.style.setProperty('--page-bg', c);
+  function hx(rgb) { return '#' + hex(rgb[0]) + hex(rgb[1]) + hex(rgb[2]); }
+  function applyChrome(top, edge) { // top = สีบนสุดที่เห็นบนจอ (แถบสถานะ/theme-color) / edge = สีขอบล่างและตอนเลื่อนเกินขอบ (ทั้งคู่หลังทับฉากมืดแล้ว)
+    var c = hx(top), e = hx(edge || top), st = document.documentElement.style;
+    st.setProperty('--page-bg', c); st.setProperty('--page-edge', e);
     var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', c);
+    try { localStorage.setItem('portal.chrome', JSON.stringify([c, e])); } catch (x) {}
   }
   function blend(rgb, ov) { var k = ov / 100, d = [6, 10, 12]; return [rgb[0] * (1 - k) + d[0] * k, rgb[1] * (1 - k) + d[1] * k, rgb[2] * (1 - k) + d[2] * k]; }
   function topColor(cssUrl, ov) {
@@ -138,22 +142,28 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
     if (typeof tc === 'string' && /^#[0-9a-f]{6}$/i.test(tc)) { // ตั้งสีแถบด้านบนเองใน config.js (ใช้เมื่อสุ่มสีจากภาพไม่ได้)
       applyChrome([parseInt(tc.slice(1, 3), 16), parseInt(tc.slice(3, 5), 16), parseInt(tc.slice(5, 7), 16)]); window.__topColorState = 'config'; return;
     }
-    applyChrome(blend(base, ov)); window.__topColorState = 'default'; // ค่าเริ่มต้นทันที (ไม่ใช่สีดำ) ระหว่างรอภาพ
+    var dflt = blend(base, ov); window.__topColorState = 'default';
+    if (!document.documentElement.style.getPropertyValue('--page-edge')) applyChrome(dflt); // ถ้ามีสีที่จำไว้จากครั้งก่อน ใช้ต่อไปจนกว่าจะสุ่มสีใหม่เสร็จ
+    // ค่าเริ่มต้นทันที (ไม่ใช่สีดำ) ระหว่างรอภาพ
     if (!m) return;
     var img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = function () {
       try {
-        // #bg ถูกขยายเกินจอบน-ล่างอย่างละ 120px (ดู CSS) จึงคำนวณ cover จากกล่องจริง แล้วสุ่มเฉพาะแถบที่ "มองเห็นบนจอ" ใต้ขอบบน
-        var nw = img.naturalWidth, nh = img.naturalHeight, W = innerWidth, H = innerHeight + 240, k = Math.max(W / nw, H / nh);
-        var sliceH = Math.min(140, innerHeight * 0.15), sx = (nw * k - W) / 2 / k, sy = (nh * k - H) / 2 / k + 120 / k, sw = W / k, sh = sliceH / k;
-        var c = document.createElement('canvas'); c.width = 24; c.height = 8;
-        var x = c.getContext('2d'); x.drawImage(img, sx, sy, sw, sh, 0, 0, 24, 8);
-        var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
-        for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-        applyChrome(blend([r / n, g / n, b / n], ov)); window.__topColorState = 'sampled';
-      } catch (e) { window.__topColorState = 'blocked'; } // อ่านพิกเซลไม่ได้ (เช่น เซิร์ฟเวอร์ภาพไม่อนุญาต CORS) -> คงสีเริ่มต้น
+        // #bg ถูกขยายเกินจอบน-ล่างอย่างละ 320px (ดู CSS) จึงคำนวณ cover จากกล่องจริง แล้วสุ่มเฉพาะแถบที่ "มองเห็นบนจอ" ที่ขอบบนและขอบล่าง
+        var EXT = 320, nw = img.naturalWidth, nh = img.naturalHeight, W = innerWidth, H = innerHeight + 2 * EXT, k = Math.max(W / nw, H / nh);
+        var sliceH = Math.min(140, innerHeight * 0.15), sx = (nw * k - W) / 2 / k, oy = (nh * k - H) / 2 / k;
+        function avg(yBox) {
+          var c = document.createElement('canvas'); c.width = 24; c.height = 8;
+          var x = c.getContext('2d'); x.drawImage(img, sx, oy + yBox / k, W / k, sliceH / k, 0, 0, 24, 8);
+          var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
+          for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+          return blend([r / n, g / n, b / n], ov);
+        }
+        var t = avg(EXT), bt = avg(EXT + innerHeight - sliceH);
+        applyChrome(t, [(t[0] + bt[0]) / 2, (t[1] + bt[1]) / 2, (t[2] + bt[2]) / 2]); window.__topColorState = 'sampled';
+      } catch (e) { window.__topColorState = 'blocked'; applyChrome(dflt); } // อ่านพิกเซลไม่ได้ (เช่น เซิร์ฟเวอร์ภาพไม่อนุญาต CORS) -> คงสีเริ่มต้น
     };
-    img.onerror = function () { window.__topColorState = 'load-failed'; };
+    img.onerror = function () { window.__topColorState = 'load-failed'; applyChrome(dflt); };
     img.src = m[1];
   }
   function debugPanel() { // เปิดด้วย ?debug=1 : แสดงขนาดจอ/พื้นที่ปลอดภัย/สถานะสีแถบบน เพื่อถ่ายภาพหน้าจอส่งตรวจ
@@ -170,7 +180,7 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
         'visual ' + (vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop=' + Math.round(vv.offsetTop) : '-'),
         'safe-area T/R/B/L = ' + cs.paddingTop + ' / ' + cs.paddingRight + ' / ' + cs.paddingBottom + ' / ' + cs.paddingLeft,
         '#bg top=' + (r ? Math.round(r.top) : '-') + ' height=' + (r ? Math.round(r.height) : '-'),
-        'theme-color=' + (tcm ? tcm.content : '-') + ' | page-bg=' + document.documentElement.style.getPropertyValue('--page-bg') + ' | sample=' + (window.__topColorState || '-'),
+        'theme-color=' + (tcm ? tcm.content : '-') + ' | page-bg=' + document.documentElement.style.getPropertyValue('--page-bg') + ' | edge=' + document.documentElement.style.getPropertyValue('--page-edge') + ' | sample=' + (window.__topColorState || '-'),
         'viewport=' + document.querySelector('meta[name=viewport]').content
       ].join('\\n');
     }
