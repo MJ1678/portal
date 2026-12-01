@@ -50,7 +50,13 @@ if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลื�
 // ไอคอนสร้างโดย assets/make-icons.py (เก็บไว้ใน docs/)
 html = html.replace('<meta charset="utf-8">', [
   '<meta charset="utf-8">',
-  '<meta name="viewport" content="width=device-width, initial-scale=1">',
+  // viewport-fit=cover ให้เนื้อหา/พื้นหลังเต็มจอ iPhone (ใช้ env(safe-area-inset-*) ใน CSS เว้นรอยบากและแถบปัดด้านล่าง)
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+  // เมื่อเพิ่มลงหน้าจอโฮมของ iOS: แถบสถานะโปร่งใส ตัวอักษร (เวลา/แบตเตอรี่) เป็นสีขาวทับพื้นหลังของเว็บ
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+  '<meta name="apple-mobile-web-app-title" content="Portal">',
   '<title>Resource Portal</title>',
   '<link rel="icon" href="favicon.ico" sizes="any">',
   '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
