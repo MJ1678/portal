@@ -46,44 +46,22 @@ html = html.replace(/<\?!?=\s*(\w+)\s*\?>/g, (all, k) => {
 });
 if (/<\?/.test(html) || /<\?/.test(app)) throw new Error('ยังเหลือแท็กเทมเพลตของ Apps Script');
 
-// 2.1) ปรับเฉพาะเวอร์ชัน GitHub Pages ให้เหมาะกับ iPhone / จอยาว
-if (!html.includes('min-height:100vh;background:#000}')) throw new Error('ไม่พบกฎ body ใน Index.html');
-// สีพื้นของหน้า (วาดทั้งผืน รวมถึงใต้แถบสถานะและตอนเลื่อนเกินขอบ) — loader.js ตั้ง --page-bg ให้ตรงกับสีบนสุดของภาพพื้นหลัง
-html = html.replace('min-height:100vh;background:#000}', 'min-height:100vh;background:var(--page-edge,var(--page-bg,#0d1f1a))}');
-html = html.replace('</style>\n</head>', [
-  '/* ขยายพื้นหลังและฉากหลังเกินขอบจอบน/ล่าง 320px: ไม่ให้เห็นแถบสีดำเมื่อ viewport ไม่ครอบคลุมพื้นที่ใต้แถบสถานะหรือจอยาว */',
-  '#bg{top:-320px;height:calc(100vh + 640px);height:calc(100lvh + 640px)}',
-  'body::before{inset:-320px 0}',
-  '/* บอกระบบว่าหน้านี้เป็นโทนมืด: iOS ใช้ตัดสินสีวัสดุโปร่งแสงของแถบสถานะ/ขอบบน (ไม่ให้เป็นแผ่นเทาอ่อน) */',
-  'html{color-scheme:dark}',
-  '</style>\n</head>'
-].join('\n'));
-
 // 3) ส่วนหัวที่ Apps Script เคยเติมให้เอง
 // ไอคอนสร้างโดย assets/make-icons.py (เก็บไว้ใน docs/)
 html = html.replace('<meta charset="utf-8">', [
   '<meta charset="utf-8">',
-  // viewport-fit=cover ให้เนื้อหา/พื้นหลังเต็มจอ iPhone (ใช้ env(safe-area-inset-*) ใน CSS เว้นรอยบากและแถบปัดด้านล่าง)
-  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-  // เมื่อเพิ่มลงหน้าจอโฮมของ iOS: แถบสถานะโปร่งใส ตัวอักษร (เวลา/แบตเตอรี่) เป็นสีขาวทับพื้นหลังของเว็บ
-  '<meta name="apple-mobile-web-app-capable" content="yes">',
-  '<meta name="mobile-web-app-capable" content="yes">',
-  '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
-  '<meta name="apple-mobile-web-app-title" content="Portal">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1">',
   '<title>Resource Portal</title>',
   '<link rel="icon" href="favicon.ico" sizes="any">',
   '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
   '<link rel="manifest" href="manifest.webmanifest">',
-  '<meta name="theme-color" content="#0d1f1a">',
-  '<meta name="color-scheme" content="dark">',
-  // ใช้สีที่จำไว้จากครั้งก่อนทันที (ก่อนวาดหน้าแรก) เพื่อไม่ให้แถบบน/ล่างกระพริบเป็นสีอื่นตอนรีเฟรช
-  '<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>'
+  '<meta name="theme-color" content="#0b0b0d">'
 ].join('\n'));
 
 const MANIFEST = {
   name: 'Resource Portal', short_name: 'Portal', start_url: './', scope: './', display: 'standalone',
-  background_color: '#0d1f1a', theme_color: '#0d1f1a',
+  background_color: '#0b0b0d', theme_color: '#0b0b0d',
   icons: [
     { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }
@@ -127,72 +105,10 @@ const SHIM = `/* จำลอง google.script.run / url / history ด้วย 
 })();
 `;
 
-const WEB_VERSION = (/const APP_VERSION\s*=\s*["']([^"']+)["']/.exec(fs.readFileSync(path.join(__dirname, 'Code.gs'), 'utf8')) || [])[1] || '';
-if (!WEB_VERSION) throw new Error('ไม่พบ APP_VERSION ใน Code.gs');
-
 const LOADER = `/* โหลดค่าตั้งค่าหน้าเว็บจาก Apps Script (doGet?boot=1) แล้วจึงเริ่มแอป (สร้างโดย build-pages.js) */
 (function () {
   var DEF = ${JSON.stringify({ bgCss: DEF.bgCss, defBg: DEF.bgCss, blur: DEF.blur, overlay: 50, cardBlur: DEF.cardBlur, cardBg: DEF.cardBg,
     footer: DEF.footer, title: DEF.title, sub: DEF.sub, banner: null, version: '' })};
-  function hex(n) { n = Math.max(0, Math.min(255, Math.round(n))); return (n < 16 ? '0' : '') + n.toString(16); }
-  function hx(rgb) { return '#' + hex(rgb[0]) + hex(rgb[1]) + hex(rgb[2]); }
-  function applyChrome(top, edge) { // top = สีบนสุดที่เห็นบนจอ (แถบสถานะ/theme-color) / edge = สีขอบล่างและตอนเลื่อนเกินขอบ (ทั้งคู่หลังทับฉากมืดแล้ว)
-    var c = hx(top), e = hx(edge || top), st = document.documentElement.style;
-    st.setProperty('--page-bg', c); st.setProperty('--page-edge', e);
-    var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', c);
-    try { localStorage.setItem('portal.chrome', JSON.stringify([c, e])); } catch (x) {}
-  }
-  function blend(rgb, ov) { var k = ov / 100, d = [6, 10, 12]; return [rgb[0] * (1 - k) + d[0] * k, rgb[1] * (1 - k) + d[1] * k, rgb[2] * (1 - k) + d[2] * k]; }
-  function topColor(cssUrl, ov) {
-    var base = [13, 31, 26], m = /url\\("?([^")]+)"?\\)/.exec(cssUrl || ''), tc = window.PORTAL_TOP_COLOR;
-    if (typeof tc === 'string' && /^#[0-9a-f]{6}$/i.test(tc)) { // ตั้งสีแถบด้านบนเองใน config.js (ใช้เมื่อสุ่มสีจากภาพไม่ได้)
-      applyChrome([parseInt(tc.slice(1, 3), 16), parseInt(tc.slice(3, 5), 16), parseInt(tc.slice(5, 7), 16)]); window.__topColorState = 'config'; return;
-    }
-    var dflt = blend(base, ov); window.__topColorState = 'default';
-    if (!document.documentElement.style.getPropertyValue('--page-edge')) applyChrome(dflt); // ถ้ามีสีที่จำไว้จากครั้งก่อน ใช้ต่อไปจนกว่าจะสุ่มสีใหม่เสร็จ
-    // ค่าเริ่มต้นทันที (ไม่ใช่สีดำ) ระหว่างรอภาพ
-    if (!m) return;
-    var img = new Image(); img.crossOrigin = 'anonymous';
-    img.onload = function () {
-      try {
-        // #bg ถูกขยายเกินจอบน-ล่างอย่างละ 320px (ดู CSS) จึงคำนวณ cover จากกล่องจริง แล้วสุ่มเฉพาะแถบที่ "มองเห็นบนจอ" ที่ขอบบนและขอบล่าง
-        var EXT = 320, nw = img.naturalWidth, nh = img.naturalHeight, W = innerWidth, H = innerHeight + 2 * EXT, k = Math.max(W / nw, H / nh);
-        var sliceH = Math.min(140, innerHeight * 0.15), sx = (nw * k - W) / 2 / k, oy = (nh * k - H) / 2 / k;
-        function avg(yBox, hBox) {
-          var c = document.createElement('canvas'); c.width = 24; c.height = 8;
-          var x = c.getContext('2d'); x.drawImage(img, sx, oy + yBox / k, W / k, hBox / k, 0, 0, 24, 8);
-          var d = x.getImageData(0, 0, 24, 8).data, r = 0, g = 0, b = 0, n = d.length / 4;
-          for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-          return blend([r / n, g / n, b / n], ov);
-        }
-        var t = avg(EXT, 40), bt = avg(EXT + innerHeight - sliceH, sliceH); // บนสุดสุ่มเฉพาะ 40px แรก ให้ใกล้สีขอบจริงที่สุด
-        applyChrome(t, [(t[0] + bt[0]) / 2, (t[1] + bt[1]) / 2, (t[2] + bt[2]) / 2]); window.__topColorState = 'sampled';
-      } catch (e) { window.__topColorState = 'blocked'; applyChrome(dflt); } // อ่านพิกเซลไม่ได้ (เช่น เซิร์ฟเวอร์ภาพไม่อนุญาต CORS) -> คงสีเริ่มต้น
-    };
-    img.onerror = function () { window.__topColorState = 'load-failed'; applyChrome(dflt); };
-    img.src = m[1];
-  }
-  function debugPanel() { // เปิดด้วย ?debug=1 : แสดงขนาดจอ/พื้นที่ปลอดภัย/สถานะสีแถบบน เพื่อถ่ายภาพหน้าจอส่งตรวจ
-    if (location.search.indexOf('debug=1') < 0) return;
-    var p = document.createElement('pre'), probe = document.createElement('div');
-    p.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;margin:0;padding:calc(env(safe-area-inset-top) + 4px) 8px 6px;background:rgba(0,0,0,.78);color:#7CFC9A;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none';
-    probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
-    function paint() {
-      var cs = getComputedStyle(probe), vv = window.visualViewport, bg = document.getElementById('bg'), r = bg ? bg.getBoundingClientRect() : null;
-      var ios = (navigator.userAgent.split(' OS ')[1] || '?').split(' ')[0].split('_').join('.'), tcm = document.querySelector('meta[name=theme-color]');
-      p.textContent = [
-        'iOS ' + ios + ' | navigator.standalone=' + (navigator.standalone === true) + ' | display-mode=' + (matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser'),
-        'inner ' + innerWidth + 'x' + innerHeight + ' | screen ' + screen.width + 'x' + screen.height + ' | dpr ' + devicePixelRatio,
-        'visual ' + (vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop=' + Math.round(vv.offsetTop) : '-'),
-        'safe-area T/R/B/L = ' + cs.paddingTop + ' / ' + cs.paddingRight + ' / ' + cs.paddingBottom + ' / ' + cs.paddingLeft,
-        '#bg top=' + (r ? Math.round(r.top) : '-') + ' height=' + (r ? Math.round(r.height) : '-'),
-        'color-scheme=' + getComputedStyle(document.documentElement).colorScheme + ' | theme-color=' + (tcm ? tcm.content : '-') + ' | page-bg=' + document.documentElement.style.getPropertyValue('--page-bg') + ' | edge=' + document.documentElement.style.getPropertyValue('--page-edge') + ' | sample=' + (window.__topColorState || '-'),
-        'viewport=' + document.querySelector('meta[name=viewport]').content
-      ].join('\\n');
-    }
-    document.body.appendChild(probe); document.body.appendChild(p); paint();
-    addEventListener('resize', paint); setTimeout(paint, 1500); setTimeout(paint, 4000);
-  }
   function start(b) {
     var st = document.documentElement.style;
     st.setProperty('--dynamic-bg-url', b.bgCss);
@@ -202,11 +118,9 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
     st.setProperty('--card-bg', b.cardBg);
     document.getElementById('sub').textContent = b.sub;
     var f = document.getElementById('foot'); f.textContent = b.footer; f.dataset.t = b.footer;
-    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + ${JSON.stringify(WEB_VERSION)}; // แสดงเวอร์ชันของหน้าเว็บชุดนี้ (อ่านจาก APP_VERSION ใน Code.gs ตอน build)
-    topColor(b.bgCss, b.overlay);
+    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + (b.version || '');
     window.__BOOT__ = b;
     var s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
-    debugPanel();
   }
   var api = window.PORTAL_API;
   if (!api || /PASTE/.test(api)) {
