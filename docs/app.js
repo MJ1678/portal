@@ -458,6 +458,22 @@ $('adminDrawer').addEventListener('click', e => {
   el.addEventListener('hidden.bs.offcanvas', () => go(), { once: true });
   bootstrap.Offcanvas.getOrCreateInstance(el).hide();
 });
+// ปุ่ม Back ของ Android (และท่าปัดกลับ): ปิดหน้าต่าง/เมนูที่เปิดอยู่ก่อน แทนที่จะออกจากหน้าเว็บ
+(function () {
+  let depth = 0, skip = 0, byBack = false;
+  const overlays = () => [...document.querySelectorAll('.modal.show,.offcanvas.show')];
+  const push = () => { if (skip > 0) return void setTimeout(push, 30); depth++; try { history.pushState({ ov: depth }, ''); } catch (e) {} };
+  const pop = () => { if (depth <= 0) return; depth--; if (byBack) { byBack = false; return; } skip++; try { history.back(); } catch (e) { skip--; } };
+  document.addEventListener('shown.bs.modal', push); document.addEventListener('shown.bs.offcanvas', push);
+  document.addEventListener('hidden.bs.modal', pop); document.addEventListener('hidden.bs.offcanvas', pop);
+  addEventListener('popstate', () => {
+    if (skip > 0) { skip--; return; }
+    const top = overlays().pop(); if (!top) return;
+    byBack = true;
+    const C = top.classList.contains('modal') ? bootstrap.Modal : bootstrap.Offcanvas, inst = C.getInstance(top);
+    if (inst) inst.hide(); else byBack = false;
+  });
+})();
 function loginClick() { if (me) doLogout(); else modal('loginModal').show(); }
 $('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('foot').onclick = () => { if (isAdmin) openSettings('sFoot'); };

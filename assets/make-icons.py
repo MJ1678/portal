@@ -5,6 +5,7 @@
 - ตัดเฉพาะกรอบสี่เหลี่ยมมุมมนของภาพ (ไม่เอาพื้นหลังเบลอ) แล้วทำมุมโปร่งใส
 - favicon.ico / favicon-32.png / icon-192.png / icon-512.png : มุมมนโปร่งใส
 - apple-touch-icon.png : เต็มพื้นสีเข้ม ไม่โปร่งใส (iOS ใส่มุมมนให้เอง)
+- icon-maskable-192/512.png : สำหรับ Android (ไอคอนปรับรูปทรงได้) เต็มพื้นสี โลโก้อยู่ในโซนปลอดภัยตรงกลาง 72%
 ถ้าเปลี่ยนภาพต้นฉบับ ให้ปรับ BOX / RADIUS ให้ตรงกับกรอบในภาพใหม่
 """
 from pathlib import Path
@@ -35,4 +36,20 @@ for name, size in (('icon-512.png', 512), ('icon-192.png', 192), ('favicon-32.pn
     m.resize((size, size), Image.LANCZOS).save(OUT / name, optimize=True)
 m.save(OUT / 'favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 apple_master().resize((180, 180), Image.LANCZOS).save(OUT / 'apple-touch-icon.png', optimize=True)
+def maskable(size):
+    # Android อาจตัดขอบเป็นวงกลม/สี่เหลี่ยมมน: พื้นเต็มผืนต้องเป็นสีเดียวกับภาพ จึงใช้ภาพเดียวกันขยายเต็มแล้วเบลอ
+    # แล้ววางโลโก้ตรงกลางในโซนปลอดภัย (~74%) ขอบเกลี่ยให้กลืนกับพื้น ไม่เห็นรอยต่อ
+    from PIL import ImageFilter
+    mm = apple_master().convert('RGB')
+    base = mm.resize((size, size), Image.LANCZOS).filter(ImageFilter.GaussianBlur(size / 6))
+    inner = round(size * 0.74)
+    fg = mm.resize((inner, inner), Image.LANCZOS)
+    mask = Image.new('L', (inner, inner), 0)
+    f = round(inner * 0.06)
+    ImageDraw.Draw(mask).rectangle((f, f, inner - f, inner - f), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(f / 1.5))
+    base.paste(fg, ((size - inner) // 2, (size - inner) // 2), mask)
+    return base
+for size in (192, 512):
+    maskable(size).save(OUT / f'icon-maskable-{size}.png', optimize=True)
 print('สร้างไอคอนใน', OUT)

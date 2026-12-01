@@ -62,7 +62,7 @@ html = html.replace('</style>\n</head>', [
 html = html.replace('<meta charset="utf-8">', [
   '<meta charset="utf-8">',
   // viewport-fit=cover ให้เนื้อหา/พื้นหลังเต็มจอ iPhone (ใช้ env(safe-area-inset-*) ใน CSS เว้นรอยบากและแถบปัดด้านล่าง)
-  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">',
   // เมื่อเพิ่มลงหน้าจอโฮมของ iOS: แถบสถานะโปร่งใส ตัวอักษร (เวลา/แบตเตอรี่) เป็นสีขาวทับพื้นหลังของเว็บ
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="mobile-web-app-capable" content="yes">',
@@ -79,11 +79,13 @@ html = html.replace('<meta charset="utf-8">', [
 ].join('\n'));
 
 const MANIFEST = {
-  name: 'Resource Portal', short_name: 'Portal', start_url: './', scope: './', display: 'standalone',
+  name: 'Resource Portal', short_name: 'Portal', id: './', start_url: './', scope: './', display: 'standalone', lang: 'th', orientation: 'any',
   background_color: '#0d1f1a', theme_color: '#0d1f1a',
   icons: [
     { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-    { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }
+    { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: 'icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+    { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
   ]
 };
 
