@@ -1,5 +1,5 @@
 /**
- * Resource Portal — Code.gs (v3.5)
+ * Resource Portal — Code.gs (v3.6)
  *
  * เสิร์ฟหน้าเว็บได้ 2 แบบ: (1) Apps Script เสิร์ฟ Index.html เอง  (2) หน้าเว็บบน GitHub Pages (โฟลเดอร์ docs/) เรียก doPost/doGet?boot=1 เป็น JSON
  *
@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.5.0";
+const APP_VERSION = "3.6.0";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
