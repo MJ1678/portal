@@ -181,7 +181,15 @@ footer{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:6px 16px;paddin
 .fc small{opacity:.45;white-space:nowrap}
 #foot{flex:1;text-align:center;color:var(--mute);font-weight:300;letter-spacing:.08em}
 body.adm #foot{cursor:pointer;text-decoration:underline dotted}
-.access-btn{background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap}
+.access-btn{background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap;max-width:48vw;overflow:hidden;text-overflow:ellipsis}
+/* เมนูผู้ดูแลแบบ Drawer (เลื่อนจากขวา) */
+.admin-drawer{width:300px;max-width:86vw;color:var(--ink);background:rgba(12,20,24,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-left:1px solid var(--line);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-right:env(safe-area-inset-right)}
+.admin-drawer .offcanvas-header{padding:14px 18px}
+.admin-drawer .offcanvas-body{padding:0 18px 18px}
+.adm-sec{margin:18px 0 4px;font-size:.72rem;letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
+.adm-list .list-group-item{background:transparent;color:var(--ink);border-color:var(--line);padding:13px 4px;font-size:.92rem}
+.adm-list .list-group-item:hover,.adm-list .list-group-item:focus-visible{background:rgba(255,255,255,.08)}
+.adm-list .list-group-item i{color:var(--accent)}
 #busy{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);backdrop-filter:blur(12px)}
 .btn-loading{position:relative!important;color:transparent!important;pointer-events:none}
 .btn-loading::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite}
@@ -202,20 +210,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
     <span><i class="fas fa-user-gear me-2"></i>ผู้ดูแล · เข้าชม <b id="sv">0</b> ครั้ง</span>
     <span class="d-flex align-items-center gap-1">
       <button class="btn btn-light btn-sm rounded-pill px-3" onclick="openForm()">เพิ่มลิงก์</button>
-      <span class="dropdown">
-        <button class="btn btn-outline-light btn-sm rounded-pill px-3" data-bs-toggle="dropdown" aria-expanded="false"><i class="fas fa-screwdriver-wrench me-1"></i>เครื่องมือ</button>
-        <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
-          <li><button class="dropdown-item" onclick="openTool('users')"><i class="fas fa-users fa-fw me-2"></i>ผู้ใช้งานและสิทธิ์การเข้าถึง</button></li>
-          <li><button class="dropdown-item" onclick="openTool('stats')"><i class="fas fa-chart-column fa-fw me-2"></i>สถิติ</button></li>
-          <li><button class="dropdown-item" onclick="openTool('cats')"><i class="fas fa-layer-group fa-fw me-2"></i>จัดการหมวดหมู่</button></li>
-          <li><button class="dropdown-item" onclick="openTool('trash')"><i class="fas fa-trash-can-arrow-up fa-fw me-2"></i>ถังขยะ</button></li>
-          <li><button class="dropdown-item" onclick="openTool('audit')"><i class="fas fa-clock-rotate-left fa-fw me-2"></i>ประวัติการแก้ไข</button></li>
-          <li><hr class="dropdown-divider"></li>
-          <li><button class="dropdown-item" onclick="openLook()"><i class="fas fa-wand-magic-sparkles fa-fw me-2"></i>ปรับแต่งหน้าตา</button></li>
-          <li><button class="dropdown-item" onclick="openSettings()"><i class="fas fa-gear fa-fw me-2"></i>ตั้งค่าหน้าเว็บ</button></li>
-        </ul>
-      </span>
-      <button id="logoutBtn" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="doLogout()">ออก</button>
+      <button id="admMenuBtn" class="btn btn-outline-light btn-sm rounded-pill px-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#adminDrawer" aria-controls="adminDrawer"><i class="fas fa-bars me-1"></i>เมนู</button>
     </span>
   </div>
 
@@ -236,6 +231,32 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
   <div id="foot" data-t="<?= footerText ?>" title="ตั้งค่า"><?= footerText ?></div>
   <button id="loginBtn" class="access-btn" onclick="loginClick()">เข้าสู่ระบบ</button>
 </div></footer>
+
+<div class="offcanvas offcanvas-end admin-drawer" tabindex="-1" id="adminDrawer" aria-labelledby="admTitle" data-bs-theme="dark">
+  <div class="offcanvas-header">
+    <h6 class="offcanvas-title fw-bold" id="admTitle"><i class="fas fa-user-gear me-2"></i>เมนูผู้ดูแล</h6>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="ปิด"></button>
+  </div>
+  <div class="offcanvas-body pt-0">
+    <div class="adm-sec">จัดการข้อมูล</div>
+    <div class="list-group list-group-flush adm-list">
+      <button type="button" class="list-group-item list-group-item-action" data-go="form"><i class="fas fa-plus fa-fw me-2"></i>เพิ่มลิงก์</button>
+      <button type="button" class="list-group-item list-group-item-action" data-go="users"><i class="fas fa-users fa-fw me-2"></i>ผู้ใช้งานและสิทธิ์การเข้าถึง</button>
+      <button type="button" class="list-group-item list-group-item-action" data-go="cats"><i class="fas fa-layer-group fa-fw me-2"></i>จัดการหมวดหมู่</button>
+      <button type="button" class="list-group-item list-group-item-action" data-go="trash"><i class="fas fa-trash-can-arrow-up fa-fw me-2"></i>ถังขยะ</button>
+    </div>
+    <div class="adm-sec">รายงาน</div>
+    <div class="list-group list-group-flush adm-list">
+      <button type="button" class="list-group-item list-group-item-action" data-go="stats"><i class="fas fa-chart-column fa-fw me-2"></i>สถิติ</button>
+      <button type="button" class="list-group-item list-group-item-action" data-go="audit"><i class="fas fa-clock-rotate-left fa-fw me-2"></i>ประวัติการแก้ไข</button>
+    </div>
+    <div class="adm-sec">หน้าเว็บ</div>
+    <div class="list-group list-group-flush adm-list">
+      <button type="button" class="list-group-item list-group-item-action" data-go="look"><i class="fas fa-wand-magic-sparkles fa-fw me-2"></i>ปรับแต่งหน้าตา</button>
+      <button type="button" class="list-group-item list-group-item-action" data-go="settings"><i class="fas fa-gear fa-fw me-2"></i>ตั้งค่าหน้าเว็บ</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal fade" id="loginModal" tabindex="-1"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content text-dark shadow-lg login-card">
   <div class="login-hero">
@@ -441,10 +462,8 @@ function stageAfterTitle(ms) {
     g.classList.add('rowin'); setTimeout(() => g.classList.remove('rowin'), 2200);
     if (isAdmin) {
       const a = $('admin'); a.classList.remove('pop'); void a.offsetWidth; a.classList.add('pop'); setTimeout(() => a.classList.remove('pop'), 1600);
-      $('logoutBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 900, fill: 'backwards' }); // ปุ่มออกจากระบบค่อยๆ ปรากฏ
-    } else if (me) {
-      $('loginBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 700, fill: 'backwards' });
     }
+    if (me) $('loginBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 900, fill: 'backwards' }); // ปุ่มออกจากระบบ (ฟุตเตอร์) ค่อยๆ ปรากฏ
     setTimeout(() => m.classList.remove('staged'), 2600);
   }, ANIM_OK ? Math.max(0, ms) : 0);
 }
@@ -489,6 +508,7 @@ async function act(fn, ...a) {
 function localLogout() {
   isAdmin = false; me = null; T = '';
   document.body.classList.remove('adm'); $('admin').style.display = 'none';
+  const dr = bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
   $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').style.display = '';
 }
 async function forceLogout() {
@@ -820,7 +840,7 @@ async function doLogin() {
     document.body.classList.toggle('adm', isAdmin);
     $('admin').style.display = isAdmin ? 'flex' : 'none';
     $('loginBtn').textContent = 'ออกจากระบบ · ' + r.name;
-    $('loginBtn').style.display = isAdmin ? 'none' : '';
+    $('loginBtn').style.display = '';
     if (st && !st.error) { stats = st; $('sv').textContent = st.views; }
     setData(d);
     $('passInput').value = '';
@@ -832,10 +852,10 @@ async function doLogin() {
 async function doLogout() {
   run('logout', T).catch(() => {});
   if (!ANIM_OK) { localLogout(); setData(await run('getData', '')); return; }
-  const m = document.querySelector('main'), lb = $('loginBtn'), ob = $('logoutBtn');
+  const m = document.querySelector('main'), lb = $('loginBtn');
   const fade = (el, d) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});
-  const undo = () => [m, lb, ob].forEach(el => el.getAnimations().forEach(a => a.cancel()));
-  await Promise.all([fade(ob, 260), fade(lb, 300), fade(m, 450)]); // ปุ่มออกจากระบบจางหาย แล้วเนื้อหาจางตาม
+  const undo = () => [m, lb].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+  await Promise.all([fade(lb, 300), fade(m, 450)]); // ปุ่มออกจากระบบ (ฟุตเตอร์) จางหาย แล้วเนื้อหาจางตาม
   localLogout();
   let d;
   try { d = await run('getData', ''); } catch (e) { undo(); alert(e.message); return; }
@@ -844,6 +864,15 @@ async function doLogout() {
   undo();
   lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 500, fill: 'backwards' }); // ปุ่ม “เข้าสู่ระบบ” ค่อยๆ ปรากฏ
 }
+// เมนูผู้ดูแล (Drawer): ปิด Drawer ให้เสร็จก่อน แล้วค่อยเปิดหน้าต่าง/แผงที่เลือก (กัน modal ซ้อนกับ Drawer)
+const ADM_GO = { form: () => openForm(), users: () => openTool('users'), cats: () => openTool('cats'), trash: () => openTool('trash'),
+  stats: () => openTool('stats'), audit: () => openTool('audit'), look: () => openLook(), settings: () => openSettings() };
+$('adminDrawer').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b || !ADM_GO[b.dataset.go]) return;
+  const el = $('adminDrawer'), go = ADM_GO[b.dataset.go];
+  el.addEventListener('hidden.bs.offcanvas', () => go(), { once: true });
+  bootstrap.Offcanvas.getOrCreateInstance(el).hide();
+});
 function loginClick() { if (me) doLogout(); else modal('loginModal').show(); }
 $('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('foot').onclick = () => { if (isAdmin) openSettings('sFoot'); };

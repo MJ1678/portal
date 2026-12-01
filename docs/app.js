@@ -47,10 +47,8 @@ function stageAfterTitle(ms) {
     g.classList.add('rowin'); setTimeout(() => g.classList.remove('rowin'), 2200);
     if (isAdmin) {
       const a = $('admin'); a.classList.remove('pop'); void a.offsetWidth; a.classList.add('pop'); setTimeout(() => a.classList.remove('pop'), 1600);
-      $('logoutBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 900, fill: 'backwards' }); // ปุ่มออกจากระบบค่อยๆ ปรากฏ
-    } else if (me) {
-      $('loginBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 700, fill: 'backwards' });
     }
+    if (me) $('loginBtn').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 900, fill: 'backwards' }); // ปุ่มออกจากระบบ (ฟุตเตอร์) ค่อยๆ ปรากฏ
     setTimeout(() => m.classList.remove('staged'), 2600);
   }, ANIM_OK ? Math.max(0, ms) : 0);
 }
@@ -95,6 +93,7 @@ async function act(fn, ...a) {
 function localLogout() {
   isAdmin = false; me = null; T = '';
   document.body.classList.remove('adm'); $('admin').style.display = 'none';
+  const dr = bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
   $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').style.display = '';
 }
 async function forceLogout() {
@@ -426,7 +425,7 @@ async function doLogin() {
     document.body.classList.toggle('adm', isAdmin);
     $('admin').style.display = isAdmin ? 'flex' : 'none';
     $('loginBtn').textContent = 'ออกจากระบบ · ' + r.name;
-    $('loginBtn').style.display = isAdmin ? 'none' : '';
+    $('loginBtn').style.display = '';
     if (st && !st.error) { stats = st; $('sv').textContent = st.views; }
     setData(d);
     $('passInput').value = '';
@@ -438,10 +437,10 @@ async function doLogin() {
 async function doLogout() {
   run('logout', T).catch(() => {});
   if (!ANIM_OK) { localLogout(); setData(await run('getData', '')); return; }
-  const m = document.querySelector('main'), lb = $('loginBtn'), ob = $('logoutBtn');
+  const m = document.querySelector('main'), lb = $('loginBtn');
   const fade = (el, d) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});
-  const undo = () => [m, lb, ob].forEach(el => el.getAnimations().forEach(a => a.cancel()));
-  await Promise.all([fade(ob, 260), fade(lb, 300), fade(m, 450)]); // ปุ่มออกจากระบบจางหาย แล้วเนื้อหาจางตาม
+  const undo = () => [m, lb].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+  await Promise.all([fade(lb, 300), fade(m, 450)]); // ปุ่มออกจากระบบ (ฟุตเตอร์) จางหาย แล้วเนื้อหาจางตาม
   localLogout();
   let d;
   try { d = await run('getData', ''); } catch (e) { undo(); alert(e.message); return; }
@@ -450,6 +449,15 @@ async function doLogout() {
   undo();
   lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 500, fill: 'backwards' }); // ปุ่ม “เข้าสู่ระบบ” ค่อยๆ ปรากฏ
 }
+// เมนูผู้ดูแล (Drawer): ปิด Drawer ให้เสร็จก่อน แล้วค่อยเปิดหน้าต่าง/แผงที่เลือก (กัน modal ซ้อนกับ Drawer)
+const ADM_GO = { form: () => openForm(), users: () => openTool('users'), cats: () => openTool('cats'), trash: () => openTool('trash'),
+  stats: () => openTool('stats'), audit: () => openTool('audit'), look: () => openLook(), settings: () => openSettings() };
+$('adminDrawer').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b || !ADM_GO[b.dataset.go]) return;
+  const el = $('adminDrawer'), go = ADM_GO[b.dataset.go];
+  el.addEventListener('hidden.bs.offcanvas', () => go(), { once: true });
+  bootstrap.Offcanvas.getOrCreateInstance(el).hide();
+});
 function loginClick() { if (me) doLogout(); else modal('loginModal').show(); }
 $('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('foot').onclick = () => { if (isAdmin) openSettings('sFoot'); };
