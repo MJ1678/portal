@@ -14,6 +14,7 @@ const safeHref = l => /^https?:\/\//i.test(String(l || '')) ? l : '#';
 const ANIM_OK = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 // --- ค่าตั้งค่าหน้าเว็บ (จากชีต custom) ---
 const BOOT = window.__BOOT__;
+const ADMIN_PAGE = false; // หน้าผู้ดูแล (?page=admin) เท่านั้นที่มีโค้ดส่วนผู้ดูแล
 const rootStyle = document.documentElement.style;
 let cfg = BOOT;
 // รับ: รหัสไฟล์ Drive | ลิงก์แชร์ Drive | https://... → คืน URL ภาพ หรือ '' (ตรงกับ bgSource_ ฝั่งเซิร์ฟเวอร์)
@@ -92,8 +93,8 @@ async function act(fn, ...a) {
 }
 function localLogout() {
   isAdmin = false; me = null; T = '';
-  document.body.classList.remove('adm'); $('admin').style.display = 'none';
-  const dr = bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
+  document.body.classList.remove('adm'); if ($('admin')) $('admin').style.display = 'none';
+  const dr = $('adminDrawer') && bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
   $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').title = ''; $('loginBtn').classList.remove('on'); $('loginBtn').style.display = '';
 }
 async function forceLogout() {
@@ -245,81 +246,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'Enter') { const a = mains()[selIdx >= 0 ? selIdx : 0]; if (a) a.click(); }
 });
 
-// --- ฟอร์มเพิ่ม/แก้ไขลิงก์ ---
-const PRESET_CATS = ['ช่องทางติดต่อหลัก', 'ระบบงาน HR', 'บัญชีและการเงิน', 'คู่มือปฏิบัติงาน (SOP)', 'แจ้งซ่อม (IT / อาคารสถานที่)'];
-const EMOJIS = ['📄', '📊', '📈', '🔧', '💧', '🚗', '🚖', '🛢️', '🎨', '📥', '🎫', '🔋', '⚠️', '📞', '👥', '💰', '🏢', '🧯'];
-$('icoPick').innerHTML = EMOJIS.map(e => `<button type="button" class="ib" data-e="${e}">${e}</button>`).join('');
-$('icoPick').addEventListener('click', e => { const b = e.target.closest('.ib'); if (b) $('fIcon').value = b.dataset.e; });
-// สีกรอบของปุ่มลิงก์ (ว่าง = ใช้สีตามหมวดหมู่)
-const COLORS = ['#9be3c0', '#8ec5ff', '#ffd479', '#ffa8b8', '#c9b6ff', '#ffb98a', '#f87171', '#4ade80', '#ffffff'];
 const isHex = c => /^#[0-9a-f]{6}$/i.test(String(c || ''));
-function paintColor(v) {
-  v = isHex(v) ? v.toLowerCase() : '';
-  $('f').color.value = v;
-  const custom = v && !COLORS.includes(v);
-  $('colPick').innerHTML = `<button type="button" class="cp ${v ? '' : 'on'}" data-v="">ตามหมวดหมู่</button>`
-    + COLORS.map(c => `<button type="button" class="sw ${v === c ? 'on' : ''}" data-v="${c}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join('')
-    + `<label class="sw sw-pick ${custom ? 'on' : ''}" title="เลือกสีเอง" style="background:${custom ? v : 'conic-gradient(#f87171,#ffd479,#4ade80,#8ec5ff,#c9b6ff,#f87171)'}"><input type="color" value="${v || '#9be3c0'}" data-pick></label>`;
-}
-$('colPick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) paintColor(b.dataset.v); });
-$('colPick').addEventListener('change', e => { if (e.target.matches('[data-pick]')) paintColor(e.target.value); });
-
-function drawCatPick(sel) {
-  const opts = [...new Set([...cats.filter(c => c !== 'ทั่วไป'), ...PRESET_CATS])];
-  const custom = !!sel && !opts.includes(sel);
-  $('catPick').innerHTML = opts.map(c => `<button type="button" class="cp ${c === sel ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')
-    + `<button type="button" class="cp ${custom ? 'on' : ''}" data-c="__other">+ อื่นๆ (ระบุเอง)</button>`;
-  $('catOther').style.display = custom ? '' : 'none';
-  $('catOther').value = custom ? sel : '';
-  $('f').category.value = sel || '';
-}
-$('catPick').addEventListener('click', e => {
-  const b = e.target.closest('.cp'); if (!b) return;
-  const other = b.dataset.c === '__other';
-  document.querySelectorAll('#catPick .cp').forEach(x => x.classList.toggle('on', x === b));
-  $('catOther').style.display = other ? '' : 'none';
-  if (other) $('catOther').focus();
-  $('f').category.value = other ? $('catOther').value.trim() : b.dataset.c;
-});
-$('catOther').addEventListener('input', e => { $('f').category.value = e.target.value.trim(); });
-
-// สิทธิ์การมองเห็น: ว่าง = ทุกคน | login = ผู้ล็อกอินทุกคน | private = เฉพาะผู้ที่ถูกกำหนดสิทธิ์รายคน | ชื่อกลุ่ม (เลือกได้หลายกลุ่ม)
-let accSel = [];
-const hasAcc = g => accSel.some(x => x.toLowerCase() === g.toLowerCase());
-function drawAccPick(val) { accSel = String(val || '').split(',').map(x => x.trim()).filter(Boolean); paintAcc(); }
-function paintAcc() {
-  const used = items.flatMap(i => String(i.access || '').split(',').map(x => x.trim())).filter(g => g && !['login', 'private'].includes(g.toLowerCase()));
-  const opts = [...new Set([...allGroups, ...used])];
-  const b = (g, label, on) => `<button type="button" class="cp ${on ? 'on' : ''}" data-g="${esc(g)}">${esc(label)}</button>`;
-  $('accPick').innerHTML = b('', 'ทุกคน (ไม่ต้องล็อกอิน)', !accSel.length) + b('login', 'ผู้ล็อกอินทุกคน', hasAcc('login')) + b('private', 'เฉพาะผู้ได้รับสิทธิ์รายคน', hasAcc('private')) + opts.map(g => b(g, g, hasAcc(g))).join('');
-  $('f').access.value = accSel.join(',');
-}
-$('accPick').addEventListener('click', e => {
-  const b = e.target.closest('.cp'); if (!b) return;
-  const g = b.dataset.g;
-  if (!g) accSel = [];
-  else if (g === 'login' || g === 'private') accSel = hasAcc(g) ? [] : [g];
-  else { const on = hasAcc(g); accSel = accSel.filter(x => !['login', 'private'].includes(x.toLowerCase()) && x.toLowerCase() !== g.toLowerCase()); if (!on) accSel.push(g); }
-  paintAcc();
-});
-
-function openForm(it) {
-  const f = $('f'); f.reset(); f.id.value = it && it.id ? it.id : '';
-  if (it) ['title', 'link', 'category', 'status', 'tag', 'start', 'end', 'icon'].forEach(n => f[n].value = it[n] || '');
-  if (it) f.desc.value = it.description || it.desc || '';
-  drawCatPick(it ? (it.category || '') : '');
-  drawAccPick(it ? it.access : '');
-  paintColor(it ? it.color : '');
-  $('formTitle').textContent = it ? (it.id ? 'แก้ไขลิงก์' : 'ทำสำเนาลิงก์') : 'เพิ่มลิงก์';
-  modal('formModal').show();
-}
-$('f').onsubmit = async e => {
-  e.preventDefault();
-  const d = Object.fromEntries(new FormData(e.target)), id = d.id; delete d.id;
-  modal('formModal').hide();
-  await act(id ? 'updateData' : 'saveData', ...(id ? [id, d] : [d]));
-};
-
 // --- เข้าสู่ระบบ ---
 // ===== Genie effect =====
 // หั่นภาพหน้าจอเป็นแถบแนวนอน แล้วคำนวณตำแหน่ง/ความกว้างของ "เส้นขอบ" แต่ละเส้นตามเวลา:
@@ -416,6 +343,7 @@ async function doLogin() {
   try {
     const r = await run('login', u, p);
     if (!r.success) throw new Error(r.message);
+    if (r.admin && !ADMIN_PAGE) { run('logout', r.token).catch(() => {}); throw new Error('บัญชีผู้ดูแลต้องเข้าสู่ระบบที่หน้าผู้ดูแล (ต่อท้ายลิงก์ด้วย ?page=admin)'); }
     // โหลดข้อมูลหลังล็อกอินไปพร้อมกับแอนิเมชัน
     const dataP = Promise.all([r.admin ? run('getStats', r.token) : null, run('getData', r.token)]);
     dataP.catch(() => {});
@@ -423,10 +351,10 @@ async function doLogin() {
     const [st, d] = await dataP;
     T = r.token; isAdmin = !!r.admin; me = r;
     document.body.classList.toggle('adm', isAdmin);
-    $('admin').style.display = isAdmin ? 'flex' : 'none';
+    if ($('admin')) $('admin').style.display = isAdmin ? 'flex' : 'none';
     $('loginBtn').innerHTML = 'ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span>'; $('loginBtn').title = 'ออกจากระบบ · ' + r.name; $('loginBtn').classList.add('on');
     $('loginBtn').style.display = '';
-    if (st && !st.error) { stats = st; $('sv').textContent = st.views; }
+    if (st && !st.error) { stats = st; if ($('sv')) $('sv').textContent = st.views; }
     setData(d);
     $('passInput').value = '';
     modal('loginModal').hide();
@@ -449,15 +377,6 @@ async function doLogout() {
   undo();
   lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 500, fill: 'backwards' }); // ปุ่ม “เข้าสู่ระบบ” ค่อยๆ ปรากฏ
 }
-// เมนูผู้ดูแล (Drawer): ปิด Drawer ให้เสร็จก่อน แล้วค่อยเปิดหน้าต่าง/แผงที่เลือก (กัน modal ซ้อนกับ Drawer)
-const ADM_GO = { form: () => openForm(), users: () => openTool('users'), cats: () => openTool('cats'), trash: () => openTool('trash'),
-  stats: () => openTool('stats'), audit: () => openTool('audit'), look: () => openLook(), settings: () => openSettings() };
-$('adminDrawer').addEventListener('click', e => {
-  const b = e.target.closest('[data-go]'); if (!b || !ADM_GO[b.dataset.go]) return;
-  const el = $('adminDrawer'), go = ADM_GO[b.dataset.go];
-  el.addEventListener('hidden.bs.offcanvas', () => go(), { once: true });
-  bootstrap.Offcanvas.getOrCreateInstance(el).hide();
-});
 // ปุ่ม Back ของ Android (และท่าปัดกลับ): ปิดหน้าต่าง/เมนูที่เปิดอยู่ก่อน แทนที่จะออกจากหน้าเว็บ
 (function () {
   let depth = 0, skip = 0, byBack = false;
@@ -477,376 +396,6 @@ $('adminDrawer').addEventListener('click', e => {
 function loginClick() { if (me) doLogout(); else modal('loginModal').show(); }
 $('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('foot').onclick = () => { if (isAdmin) openSettings('sFoot'); };
-
-// --- ตั้งค่าข้อความ / ประกาศ / ป้ายใหม่ ---
-let qrObj = null;
-async function openSettings(focusId) {
-  $('busy').style.display = 'flex';
-  try {
-    const r = await run('getSettings', T);
-    if (r.error) throw new Error(r.error);
-    cfg = r.pub; const s = r.raw;
-    $('sBan').value = s.banner; $('sBanLv').value = s.bannerLevel; $('sBanTo').value = s.bannerUntil;
-    $('sTitle').value = s.title; $('sSub').value = s.sub; $('sFoot').value = s.footer; $('sNew').value = s.newDays;
-    $('sPw1').value = $('sPw2').value = '';
-    const url = r.appUrl || ''; $('qrUrl').textContent = url || 'ไม่พบลิงก์ของเว็บแอป (ต้อง Deploy เป็น Web App ก่อน)';
-    $('qr').innerHTML = ''; qrObj = null;
-    if (url && typeof QRCode !== 'undefined') qrObj = new QRCode($('qr'), { text: url, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
-    $('qr').style.display = qrObj ? '' : 'none';
-    modal('setModal').show();
-    if (focusId) setTimeout(() => $(focusId).focus(), 350);
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  $('busy').style.display = 'none';
-}
-$('qrCopy').onclick = async () => {
-  const u = $('qrUrl').textContent; if (!/^https?:/.test(u)) return;
-  try { await navigator.clipboard.writeText(u); $('qrCopy').textContent = 'คัดลอกแล้ว ✓'; }
-  catch (e) { prompt('คัดลอกลิงก์นี้', u); }
-  setTimeout(() => { $('qrCopy').textContent = 'คัดลอกลิงก์'; }, 1500);
-};
-$('qrDl').onclick = () => {
-  const cv = $('qr').querySelector('canvas'); if (!cv) return alert('ยังไม่มี QR Code');
-  const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'portal-qr.png'; a.click();
-  alert('ถ้าไฟล์ไม่ถูกดาวน์โหลด ให้กดค้างที่ภาพ QR แล้วเลือกบันทึกรูปภาพ');
-};
-$('sSave').onclick = async () => {
-  const b = $('sSave'); b.classList.add('btn-loading');
-  try {
-    const r = await run('saveSettings', { title: $('sTitle').value, sub: $('sSub').value, footer: $('sFoot').value, newDays: $('sNew').value,
-      banner: $('sBan').value, bannerLevel: $('sBanLv').value, bannerUntil: $('sBanTo').value }, T);
-    if (r.error) throw new Error(r.error);
-    cfg = r.settings; applyCfg(cfg); modal('setModal').hide();
-    setData(await run('getData', T)); // ใช้จำนวนวันของป้ายใหม่กับรายการทันที
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  b.classList.remove('btn-loading');
-};
-$('sPwGo').onclick = async () => {
-  const a = $('sPw1').value, c = $('sPw2').value, b = $('sPwGo');
-  if (a.length < 6) return alert('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
-  if (a !== c) return alert('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
-  b.disabled = true;
-  try {
-    const r = await run('changePassword', a, T);
-    if (r.error) throw new Error(r.error);
-    $('sPw1').value = $('sPw2').value = ''; alert('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  b.disabled = false;
-};
-
-// --- ปรับแต่งหน้าตา: แผงไม่มีฉากหลังมืด หน้าเว็บจริงด้านหลังเปลี่ยนตามทันที ---
-const LOOK_DEF = { blur: 12, overlay: 50, cardBlur: 6, cardColor: '#000000', cardAlpha: 20 };
-const CARD_COLORS = ['#000000', '#0b1f17', '#1e293b', '#ffffff', '#9be3c0', '#8ec5ff', '#ffd479', '#ffa8b8', '#c9b6ff'];
-let lkColor = LOOK_DEF.cardColor;
-const lkPanel = () => bootstrap.Offcanvas.getOrCreateInstance($('lookPanel'));
-function paintLkColor(v) {
-  lkColor = isHex(v) ? v.toLowerCase() : LOOK_DEF.cardColor;
-  const custom = !CARD_COLORS.includes(lkColor);
-  $('lkColors').innerHTML = CARD_COLORS.map(c => `<button type="button" class="sw ${lkColor === c ? 'on' : ''}" data-v="${c}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join('')
-    + `<label class="sw sw-pick ${custom ? 'on' : ''}" title="เลือกสีเอง" style="background:${custom ? lkColor : 'conic-gradient(#f87171,#ffd479,#4ade80,#8ec5ff,#c9b6ff,#f87171)'}"><input type="color" value="${lkColor}" data-pick></label>`;
-}
-function lkPreview() { // ใช้ค่าในแผงกับหน้าเว็บจริงทันที
-  const v = id => $(id).value;
-  $('lkBlurV').textContent = v('lkBlur'); $('lkOvV').textContent = v('lkOv'); $('lkCBlurV').textContent = v('lkCBlur'); $('lkCAlphaV').textContent = v('lkCAlpha');
-  rootStyle.setProperty('--blur-val', v('lkBlur') + 'px');
-  rootStyle.setProperty('--ov', v('lkOv') / 100);
-  rootStyle.setProperty('--card-blur', v('lkCBlur') + 'px');
-  rootStyle.setProperty('--card-bg', cardBgOf(lkColor, v('lkCAlpha')));
-  rootStyle.setProperty('--dynamic-bg-url', bgCssOf(v('lkImg')));
-}
-['lkBlur', 'lkOv', 'lkCBlur', 'lkCAlpha'].forEach(id => $(id).addEventListener('input', lkPreview));
-$('lkImg').addEventListener('change', lkPreview);
-$('lkColors').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { paintLkColor(b.dataset.v); lkPreview(); } });
-$('lkColors').addEventListener('change', e => { if (e.target.matches('[data-pick]')) { paintLkColor(e.target.value); lkPreview(); } });
-$('lookPanel').addEventListener('hidden.bs.offcanvas', () => applyCfg(cfg)); // ปิดโดยไม่บันทึก = ย้อนกลับ
-$('lkClr').onclick = () => { $('lkImg').value = ''; $('lkImgMsg').textContent = 'ใช้พื้นหลังไล่สี (กด “บันทึก” เพื่อยืนยัน)'; lkPreview(); };
-$('lkReset').onclick = () => {
-  $('lkBlur').value = LOOK_DEF.blur; $('lkOv').value = LOOK_DEF.overlay; $('lkCBlur').value = LOOK_DEF.cardBlur; $('lkCAlpha').value = LOOK_DEF.cardAlpha;
-  paintLkColor(LOOK_DEF.cardColor); lkPreview();
-};
-async function openLook() {
-  const m = bootstrap.Modal.getInstance($('setModal')); if (m) m.hide();
-  $('busy').style.display = 'flex';
-  try {
-    const r = await run('getSettings', T);
-    if (r.error) throw new Error(r.error);
-    cfg = r.pub; const s = r.raw;
-    $('lkImg').value = s.image; $('lkBlur').value = s.blur; $('lkOv').value = s.overlay;
-    $('lkCBlur').value = s.cardBlur; $('lkCAlpha').value = s.cardAlpha; $('lkImgMsg').textContent = '';
-    paintLkColor(s.cardColor); lkPreview();
-    lkPanel().show();
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  $('busy').style.display = 'none';
-}
-$('lkSave').onclick = async () => {
-  const b = $('lkSave'); b.classList.add('btn-loading');
-  try {
-    const r = await run('saveSettings', { image: $('lkImg').value, blur: $('lkBlur').value, overlay: $('lkOv').value,
-      cardBlur: $('lkCBlur').value, cardColor: lkColor, cardAlpha: $('lkCAlpha').value }, T);
-    if (r.error) throw new Error(r.error);
-    cfg = r.settings; applyCfg(cfg); lkPanel().hide();
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  b.classList.remove('btn-loading');
-};
-
-function shrink(file, max) {
-  return new Promise((ok, no) => {
-    const url = URL.createObjectURL(file), img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('อ่านไฟล์ภาพนี้ไม่ได้ (ลองใช้ JPG / PNG)')); };
-    img.src = url;
-  });
-}
-$('lkUp').onclick = () => $('lkFile').click();
-$('lkFile').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const msg = $('lkImgMsg'), btn = $('lkUp');
-  msg.textContent = 'กำลังย่อและอัปโหลดภาพ…'; btn.disabled = true;
-  try {
-    const r = await run('uploadBackground', await shrink(f, 1920), T);
-    if (r.error) throw new Error(r.error);
-    $('lkImg').value = r.id; lkPreview();
-    msg.textContent = r.shared === 'anyone' ? 'อัปโหลดแล้ว กด “บันทึก” เพื่อใช้ภาพนี้'
-      : r.shared === 'domain' ? 'อัปโหลดแล้ว (แชร์ได้เฉพาะบัญชีในองค์กร) กด “บันทึก” เพื่อใช้ภาพนี้'
-      : 'อัปโหลดแล้ว แต่ตั้งการแชร์ไม่สำเร็จ ผู้ใช้อื่นอาจไม่เห็นภาพ ให้ตั้งไฟล์ใน Drive เป็น “ทุกคนที่มีลิงก์” ด้วยตนเอง';
-  } catch (err) { msg.textContent = 'อัปโหลดไม่สำเร็จ: ' + err.message; }
-  btn.disabled = false;
-};
-
-// --- โน้ตลับ: เข้ารหัสฝั่งเซิร์ฟเวอร์ ดึงมาแสดงเฉพาะตอนผู้ดูแลกดเปิด และล้างออกจากหน้าเมื่อปิด ---
-let noteId = '', noteReady = false;
-function noteMask(on) {
-  $('noteText').classList.toggle('hid', on);
-  $('noteShow').innerHTML = `<i class="fas fa-eye${on ? '' : '-slash'}"></i>`;
-}
-function noteCount() { $('noteN').textContent = Array.from($('noteText').value).length; }
-async function openNote(it) {
-  if (!it) return;
-  $('busy').style.display = 'flex'; noteReady = false;
-  try {
-    const r = await run('getNote', it.id, T);
-    if (r.error) throw new Error(r.error);
-    noteId = it.id;
-    $('noteFor').textContent = (it.icon ? it.icon + ' ' : '') + it.title;
-    $('noteText').value = r.note || '';
-    $('noteMeta').textContent = r.note ? 'แก้ไขล่าสุด ' + (r.updated || '-') : 'ยังไม่มีโน้ต';
-    noteMask(!!r.note); noteCount(); noteReady = true;
-    modal('noteModal').show();
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  $('busy').style.display = 'none';
-}
-$('noteText').addEventListener('input', noteCount);
-$('noteText').addEventListener('focus', () => noteMask(false)); // แตะที่ช่อง = แสดงข้อความเพื่อแก้ไข
-$('noteShow').onclick = () => noteMask(!$('noteText').classList.contains('hid'));
-function noteFull(on) { // อ่านโน้ตแบบเต็มจอ / กลับเป็นหน้าต่างเล็ก
-  $('noteDlg').classList.toggle('modal-fullscreen', on);
-  $('noteFull').innerHTML = `<i class="fas fa-${on ? 'compress' : 'expand'}"></i>`;
-  $('noteFull').title = on ? 'ย่อหน้าต่าง' : 'อ่านแบบเต็มจอ';
-}
-$('noteFull').onclick = () => noteFull(!$('noteDlg').classList.contains('modal-fullscreen'));
-$('noteCopy').onclick = async () => {
-  const v = $('noteText').value; if (!v) return;
-  try { await navigator.clipboard.writeText(v); $('noteCopy').innerHTML = '<i class="fas fa-check"></i>'; }
-  catch (e) { prompt('คัดลอกข้อความนี้', v); }
-  setTimeout(() => { $('noteCopy').innerHTML = '<i class="fas fa-copy"></i>'; }, 1500);
-};
-$('noteSave').onclick = async () => {
-  if (!noteReady) return;
-  const b = $('noteSave'); b.classList.add('btn-loading');
-  try {
-    const r = await run('saveNote', noteId, $('noteText').value, T);
-    if (r.error) throw new Error(r.error);
-    const it = items.find(i => i.id === noteId); if (it) it.hasNote = r.has ? '1' : '';
-    render(); modal('noteModal').hide();
-  } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-  b.classList.remove('btn-loading');
-};
-$('noteModal').addEventListener('hidden.bs.modal', () => { // ไม่ทิ้งข้อความที่ถอดรหัสแล้วค้างในหน้าเว็บ
-  $('noteText').value = ''; noteId = ''; noteReady = false; noteMask(false); noteCount(); noteFull(false);
-});
-
-// --- เครื่องมือผู้ดูแล: ผู้ใช้ / สถิติ / หมวดหมู่ / ถังขยะ / ประวัติ ---
-const spin = '<div class="text-center py-4"><div class="spinner-border"></div></div>';
-const genPw = () => { const cs = 'abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ23456789', a = new Uint8Array(10); crypto.getRandomValues(a); return [...a].map(x => cs[x % cs.length]).join(''); };
-const userForm = `
-  <div class="row g-2 mb-2">
-    <div class="col-6"><input id="uUser" class="form-control" placeholder="ชื่อผู้ใช้ (a-z 0-9 . _ - @)" autocomplete="off"></div>
-    <div class="col-6"><input id="uName" class="form-control" placeholder="ชื่อที่แสดง" autocomplete="off"></div>
-  </div>
-  <input id="uGroups" class="form-control mb-1" placeholder="กลุ่ม คั่นด้วย , เช่น HR,IT" autocomplete="off">
-  <div id="uChips" class="d-flex flex-wrap gap-1 mb-2"></div>
-  <div class="set-sec mt-2">สิทธิ์เปิดลิงก์รายคน <span class="fw-normal">— ผู้ใช้คนนี้จะเห็นลิงก์ที่ติ๊กไว้ แม้ลิงก์นั้นจำกัดสิทธิ์ให้กลุ่มอื่นหรือ “เฉพาะผู้ได้รับสิทธิ์รายคน”</span></div>
-  <div class="d-flex gap-2 align-items-center mb-1">
-    <input id="uLinkQ" class="form-control form-control-sm" placeholder="ค้นหาลิงก์…" autocomplete="off">
-    <span class="small text-muted text-nowrap" id="uLinkN">0 ลิงก์</span>
-  </div>
-  <div class="d-flex flex-wrap gap-2 align-items-center small mb-1">
-    <button type="button" class="btn btn-outline-secondary btn-sm py-0" data-a="ulall">เลือกที่แสดงทั้งหมด</button>
-    <button type="button" class="btn btn-outline-secondary btn-sm py-0" data-a="ulnone">ล้างที่เลือก</button>
-    <label class="m-0 ms-auto"><input type="checkbox" data-a="ulonly" class="me-1">เฉพาะลิงก์ที่จำกัดสิทธิ์</label>
-  </div>
-  <div id="uLinks" class="ulinks"></div>
-  <div class="input-group mb-2"><input id="uPw" type="text" class="form-control" placeholder="รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)" autocomplete="off"><button class="btn btn-outline-secondary" type="button" data-a="gen">สุ่มรหัส</button></div>
-  <div class="d-flex gap-2"><button type="button" id="uSave" class="btn btn-primary rounded-pill px-4" data-a="save">เพิ่มผู้ใช้</button><button type="button" id="uCancel" class="btn btn-outline-secondary rounded-pill px-3" data-a="cancel" style="display:none">ยกเลิก</button></div>
-  <div id="uMsg" class="small mt-2"></div><div id="uList" class="mt-3"></div>`;
-let uList = [], uEdit = '', uSel = new Set(), uLinkOnly = false;
-function paintULinks() { // รายการลิงก์ให้ติ๊กสิทธิ์รายคน
-  const box = $('uLinks'); if (!box) return;
-  const k = ($('uLinkQ').value || '').trim().toLowerCase(), g = {};
-  items.filter(i => (!uLinkOnly || i.access) && (!k || `${i.title} ${i.category || ''}`.toLowerCase().includes(k)))
-    .forEach(i => (g[i.category || 'ทั่วไป'] = g[i.category || 'ทั่วไป'] || []).push(i));
-  box.innerHTML = Object.keys(g).map(c => `<div class="ul-c">${esc(c)}</div>` + g[c].map(i =>
-    `<label class="ulk"><input type="checkbox" data-a="ulink" data-id="${esc(i.id)}" ${uSel.has(String(i.id)) ? 'checked' : ''}><span>${i.icon ? esc(i.icon) + ' ' : ''}${esc(i.title)}</span>${i.access ? `<small class="text-muted ms-auto text-nowrap"><i class="fas fa-lock"></i> ${esc(i.access)}</small>` : ''}</label>`).join('')).join('')
-    || '<div class="small text-muted p-2">ไม่พบลิงก์</div>';
-  $('uLinkN').textContent = uSel.size + ' ลิงก์';
-}
-$('toolBody').addEventListener('input', e => { if (e.target.id === 'uLinkQ') paintULinks(); });
-function resetUserForm() {
-  uEdit = ''; uSel = new Set(); $('uLinkQ').value = ''; paintULinks(); $('uUser').value = $('uName').value = $('uGroups').value = $('uPw').value = ''; $('uUser').disabled = false;
-  $('uPw').placeholder = 'รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)'; $('uSave').textContent = 'เพิ่มผู้ใช้'; $('uCancel').style.display = 'none';
-}
-function paintUsers(r) {
-  uList = r.users || uList; if (r.groups) allGroups = r.groups;
-  $('uChips').innerHTML = allGroups.map(g => `<button type="button" class="cp" data-a="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('');
-  $('uList').innerHTML = uList.length ? uList.map(u => `<div class="urow ${u.active ? '' : 'off'}">
-      <div class="flex-grow-1 min-w-0"><b>${esc(u.user)}</b> <span class="text-muted">${esc(u.name)}</span>
-        <div class="small text-muted">${u.groups.length ? u.groups.map(esc).join(' · ') : 'ไม่มีกลุ่ม (เห็นเฉพาะลิงก์ “ผู้ล็อกอินทุกคน”)'}${u.links && u.links.length ? ` · สิทธิ์รายคน ${u.links.length} ลิงก์` : ''}</div></div>
-      <div class="form-check form-switch m-0" title="เปิด/ระงับการใช้งาน"><input class="form-check-input" type="checkbox" data-a="uact" data-u="${esc(u.user)}" ${u.active ? 'checked' : ''}></div>
-      <button class="ic-d" data-a="uedit" data-u="${esc(u.user)}" title="แก้ไข / ตั้งรหัสใหม่"><i class="fas fa-pen"></i></button>
-      <button class="ic-d" data-a="udel" data-u="${esc(u.user)}" title="ลบ"><i class="fas fa-trash-can"></i></button></div>`).join('')
-    : '<div class="text-muted small py-3">ยังไม่มีผู้ใช้ — เพิ่มผู้ใช้คนแรกด้านบน</div>';
-}
-async function userCall(fn, ...a) {
-  const r = await run(fn, ...a, T);
-  if (r.error) throw new Error(r.error);
-  paintUsers(r); return r;
-}
-
-let trashItems = [];
-const TOOLS = {
-  users: { title: 'ผู้ใช้งานและสิทธิ์การเข้าถึง',
-    async open() {
-      const r = await run('listUsers', T); if (r.error) throw new Error(r.error);
-      $('toolBody').innerHTML = userForm; uEdit = ''; uSel = new Set(); uLinkOnly = false; paintUsers(r); paintULinks();
-    },
-    async click(b, e) {
-      const a = b.dataset.a, msg = $('uMsg');
-      try {
-        if (a === 'gen') $('uPw').value = genPw();
-        else if (a === 'chip') {
-          const g = b.dataset.g, cur = $('uGroups').value.split(',').map(x => x.trim()).filter(Boolean);
-          $('uGroups').value = (cur.some(x => x.toLowerCase() === g.toLowerCase()) ? cur.filter(x => x.toLowerCase() !== g.toLowerCase()) : [...cur, g]).join(',');
-        }
-        else if (a === 'ulink') { b.checked ? uSel.add(b.dataset.id) : uSel.delete(b.dataset.id); $('uLinkN').textContent = uSel.size + ' ลิงก์'; }
-        else if (a === 'ulonly') { uLinkOnly = b.checked; paintULinks(); }
-        else if (a === 'ulall') { document.querySelectorAll('#uLinks [data-a="ulink"]').forEach(c => uSel.add(c.dataset.id)); paintULinks(); }
-        else if (a === 'ulnone') { uSel.clear(); paintULinks(); }
-        else if (a === 'cancel') { resetUserForm(); msg.textContent = ''; }
-        else if (a === 'save') {
-          const pw = $('uPw').value, user = $('uUser').value.trim(), editing = uEdit;
-          b.disabled = true;
-          try {
-            await userCall('saveUser', { orig: uEdit, user, name: $('uName').value, groups: $('uGroups').value, password: pw, links: [...uSel] });
-          } finally { b.disabled = false; }
-          const shown = pw ? ` รหัสผ่าน: <b>${esc(pw)}</b> (ระบบเก็บแบบเข้ารหัส ดูย้อนหลังไม่ได้ — จดส่งให้ผู้ใช้ตอนนี้)` : '';
-          resetUserForm();
-          msg.className = 'small mt-2 text-success';
-          msg.innerHTML = (editing ? 'บันทึกการแก้ไขผู้ใช้ ' : 'เพิ่มผู้ใช้ ') + '<b>' + esc(user || editing) + '</b> แล้ว' + shown;
-        }
-        else if (a === 'uedit') {
-          const u = uList.find(x => x.user === b.dataset.u); if (!u) return;
-          uEdit = u.user; $('uUser').value = u.user; $('uUser').disabled = true; $('uName').value = u.name; $('uGroups').value = u.groups.join(',');
-          $('uPw').value = ''; $('uPw').placeholder = 'รหัสผ่านใหม่ (เว้นว่าง = ไม่เปลี่ยน)'; $('uSave').textContent = 'บันทึกการแก้ไข'; $('uCancel').style.display = '';
-          uSel = new Set((u.links || []).map(String)); paintULinks();
-          msg.textContent = ''; $('uName').focus();
-        }
-        else if (a === 'uact') { await userCall('setUserActive', b.dataset.u, b.checked); }
-        else if (a === 'udel' && confirm('ลบผู้ใช้ ' + b.dataset.u + ' ?')) { await userCall('deleteUser', b.dataset.u); }
-      } catch (err) {
-        if (/Unauthorized/.test(err.message)) return forceLogout();
-        msg.className = 'small mt-2 text-danger'; msg.textContent = err.message;
-        if (a === 'uact') TOOLS.users.open();
-      }
-    } },
-  stats: { title: 'สถิติการใช้งาน',
-    async open() {
-      const r = await run('getStats', T); if (r.error) throw new Error(r.error);
-      stats = r; $('sv').textContent = r.views;
-      const max = Math.max(1, ...r.days.map(d => d.v));
-      $('toolBody').innerHTML = `
-        <div class="kpi"><div><b>${r.views}</b><small>เข้าชมทั้งหมด</small></div><div><b>${r.today}</b><small>วันนี้</small></div><div><b>${r.week}</b><small>7 วันล่าสุด</small></div></div>
-        <div class="set-sec">ยอดเข้าชมรายวัน (14 วัน)</div>
-        <div class="bars">${r.days.map(d => `<div class="bar" title="${d.d}: ${d.v} ครั้ง"><i style="height:${Math.round(d.v / max * 70)}%"></i><small>${d.d.slice(8)}</small></div>`).join('')}</div>
-        <div class="set-sec">ลิงก์ที่ถูกใช้มากที่สุด (30 วัน)</div>
-        ${r.top.length ? r.top.map((x, i) => `<div class="urow"><span class="text-muted">${i + 1}</span><span class="flex-grow-1">${esc(x.title)}</span><b>${x.n}</b></div>`).join('') : '<div class="small text-muted mb-2">ยังไม่มีข้อมูล</div>'}
-        <div class="set-sec mt-3">ไม่มีใครเปิดเลยใน 30 วัน (${r.unused.length}) — พิจารณายุบหรือซ่อน</div>
-        ${r.unused.length ? r.unused.map(x => `<div class="urow small"><span class="flex-grow-1">${esc(x.title)}</span></div>`).join('') : '<div class="small text-muted mb-2">ทุกลิงก์มีคนใช้</div>'}
-        <div class="mt-3"><button class="btn btn-outline-dark btn-sm rounded-pill px-3" data-a="check"><i class="fas fa-heart-pulse me-1"></i>ตรวจสถานะลิงก์ตอนนี้</button>
-        <div class="small text-muted mt-1">ระบบตรวจให้อัตโนมัติทุกชั่วโมงเมื่อติดตั้งงานอัตโนมัติ (เมนู Portal ในชีต) การเปิดลิงก์โดยผู้ดูแลไม่นับในสถิติ</div></div>`;
-    },
-    async click(b) {
-      if (b.dataset.a === 'check') { b.disabled = true; try { setData(await run('checkLinksNow', T)); } catch (e) { alert(e.message); } b.disabled = false; }
-    } },
-  cats: { title: 'จัดการหมวดหมู่',
-    async open() { this.paint(); },
-    paint() {
-      const cnt = c => items.filter(i => (i.category || 'ทั่วไป') === c).length;
-      $('toolBody').innerHTML = (cats.length ? cats.map((c, n) => `<div class="urow"><div class="flex-grow-1">${esc(c)} <small class="text-muted">${cnt(c)} ลิงก์</small></div>
-        <button class="ic-d" data-a="cren" data-c="${esc(c)}" title="เปลี่ยนชื่อ"><i class="fas fa-pen"></i></button>
-        <button class="ic-d" data-a="cup" data-c="${esc(c)}" title="เลื่อนขึ้น" ${n ? '' : 'disabled'}><i class="fas fa-arrow-up"></i></button>
-        <button class="ic-d" data-a="cdown" data-c="${esc(c)}" title="เลื่อนลง" ${n < cats.length - 1 ? '' : 'disabled'}><i class="fas fa-arrow-down"></i></button></div>`).join('') : '<div class="text-muted">ยังไม่มีหมวดหมู่</div>')
-        + '<div class="small text-muted mt-3">ลำดับหมวดหมู่ตามลำดับแถวในชีต DATA · เปลี่ยนชื่อเป็นชื่อที่มีอยู่แล้วจะรวมสองหมวดเข้าด้วยกัน</div>';
-    },
-    async click(b) {
-      const a = b.dataset.a, c = b.dataset.c;
-      if (a === 'cren') {
-        const n = (prompt('ชื่อหมวดหมู่ใหม่', c) || '').trim();
-        if (!n || n === c) return;
-        if (cat === c) { cat = n; savePrefs(); }
-        if (await act('renameCategory', c, n)) this.paint();
-      } else if (a === 'cup' || a === 'cdown') { if (await act('moveCategory', c, a === 'cup' ? 'up' : 'down')) this.paint(); }
-    } },
-  trash: { title: 'ถังขยะ (เก็บ 30 วัน)',
-    async open() { const r = await run('listTrash', T); if (r.error) throw new Error(r.error); this.paint(r.items); },
-    paint(list) {
-      trashItems = list || [];
-      $('toolBody').innerHTML = trashItems.length ? trashItems.map(x => `<div class="urow"><div class="flex-grow-1"><b>${esc(x.title)}</b> <small class="text-muted">${esc(x.category)}</small>
-        <div class="small text-muted">ลบเมื่อ ${esc(x.at)} โดย ${esc(x.by)}</div></div>
-        <button class="btn btn-outline-success btn-sm rounded-pill" data-a="trest" data-id="${esc(x.id)}">กู้คืน</button>
-        <button class="ic-d" data-a="tdel" data-id="${esc(x.id)}" title="ลบถาวร"><i class="fas fa-xmark"></i></button></div>`).join('')
-        + '<div class="mt-3"><button class="btn btn-outline-danger btn-sm rounded-pill px-3" data-a="tempty">ล้างถังขยะทั้งหมด</button></div>'
-        : '<div class="text-muted py-3">ถังขยะว่างเปล่า</div>';
-    },
-    async click(b) {
-      const a = b.dataset.a;
-      try {
-        if (a === 'trest') { const r = await run('restoreData', b.dataset.id, T); if (r.error) throw new Error(r.error); const t = r.trash; delete r.note; setData(r); this.paint(t); }
-        else if (a === 'tdel' && confirm('ลบถาวร? กู้คืนไม่ได้')) { const r = await run('purgeData', b.dataset.id, T); if (r.error) throw new Error(r.error); this.paint(r.trash); }
-        else if (a === 'tempty' && confirm('ล้างถังขยะทั้งหมด? กู้คืนไม่ได้')) { const r = await run('emptyTrash', T); if (r.error) throw new Error(r.error); this.paint(r.trash); }
-      } catch (e) { if (/Unauthorized/.test(e.message)) forceLogout(); else alert(e.message); }
-    } },
-  audit: { title: 'ประวัติการแก้ไข (150 รายการล่าสุด)',
-    async open() {
-      const r = await run('listAudit', T); if (r.error) throw new Error(r.error);
-      $('toolBody').innerHTML = r.rows.length ? `<div style="max-height:60vh;overflow:auto"><table class="table table-sm small align-middle mb-0"><thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>รายการ</th></tr></thead><tbody>`
-        + r.rows.map(x => `<tr><td class="text-nowrap">${esc(x.t)}</td><td>${esc(x.u)}</td><td>${esc(x.a)}</td><td>${esc(x.x)}${x.d ? ` <span class="text-muted">${esc(x.d)}</span>` : ''}</td></tr>`).join('') + '</tbody></table></div>'
-        : '<div class="text-muted py-3">ยังไม่มีประวัติ</div>';
-    } }
-};
-let tool = '';
-async function openTool(n) {
-  tool = n; $('toolTitle').textContent = TOOLS[n].title; $('toolBody').innerHTML = spin; modal('toolModal').show();
-  try { await TOOLS[n].open(); }
-  catch (e) { if (/Unauthorized/.test(e.message)) return forceLogout(); $('toolBody').innerHTML = `<div class="text-danger">${esc(e.message)}</div>`; }
-}
-$('toolBody').addEventListener('click', e => {
-  const b = e.target.closest('[data-a]'); if (!b || !TOOLS[tool] || !TOOLS[tool].click) return;
-  TOOLS[tool].click(b, e);
-});
 
 // --- จำดาว/ใช้ล่าสุด/หมวด แยกตามเครื่อง ---
 // Apps Script แสดงหน้าเว็บใน iframe ซึ่งหลายเบราว์เซอร์ (Safari, LINE, โหมดส่วนตัว) บล็อกหรือล้าง localStorage
@@ -883,5 +432,6 @@ function applyPrefs(p) {
     applyPrefs(p); setData(d);
   } catch (e) { $('grid').innerHTML = `<div class="empty">โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`; }
   $('loader').remove();
-  run('logClick', '_view', '', '').catch(() => {});
+  if (ADMIN_PAGE) { document.title = 'Resource Portal · ผู้ดูแล'; setTimeout(() => { if (!me) modal('loginModal').show(); }, 900); } // หน้าผู้ดูแล: เปิดช่องล็อกอินให้เลย
+  else run('logClick', '_view', '', '').catch(() => {});
 })();

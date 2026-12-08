@@ -21,7 +21,18 @@ const DEF = {
   title: 'PORTAL', sub: 'ศูนย์รวมลิงก์ที่ใช้ในแผนก', footer: 'Health, Safety & Environmental'
 };
 
-let html = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8').replace(/\r\n/g, '\n'); // ไฟล์ต้นฉบับอาจเป็น CRLF
+const SRC = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8').replace(/\r\n/g, '\n'); // ไฟล์ต้นฉบับอาจเป็น CRLF
+
+// แยกหน้าผู้ดูแลออกจากหน้าปกติ (ตรงกับ splitAdmin_ ใน Code.gs): บล็อก <!--@admin-->…<!--@/admin--> และ /*@admin*/…/*@/admin*/
+// admin=false → ตัดทิ้ง | admin=true → เอาเฉพาะตัวคั่นออก
+function splitAdmin(src, admin) {
+  const H = /<!--@admin-->\n?([\s\S]*?)<!--@\/admin-->\n?/g, J = /\/\*@admin\*\/\n?([\s\S]*?)\/\*@\/admin\*\/\n?/g;
+  return String(src).replace(H, admin ? '$1' : '').replace(J, admin ? '$1' : '');
+}
+
+// สร้างหน้าเว็บ 1 แบบ: ปกติ (index.html + app.js) หรือผู้ดูแล (admin.html + app.admin.js)
+function make(admin) {
+let html = splitAdmin(SRC, admin);
 
 // 1) แยกสคริปต์หลัก (บล็อก <script> ที่ไม่มี src)
 const m = /<script>\n([\s\S]*?)\n<\/script>/.exec(html);
@@ -29,6 +40,8 @@ if (!m) throw new Error('ไม่พบสคริปต์หลักใน 
 let app = m[1];
 if (!app.includes('const BOOT = <?!= boot ?>;')) throw new Error('ไม่พบ const BOOT ในสคริปต์หลัก');
 app = app.replace('const BOOT = <?!= boot ?>;', 'const BOOT = window.__BOOT__;');
+if (!app.includes('<?!= adminPage ?>')) throw new Error('ไม่พบ ADMIN_PAGE ในสคริปต์หลัก');
+app = app.replace('<?!= adminPage ?>', admin ? 'true' : 'false');
 html = html.replace(m[0], [
   '<script src="config.js"></script>',
   '<script src="shim.js"></script>',
@@ -38,7 +51,7 @@ html = html.replace(m[0], [
 // 2) แทนที่แท็กเทมเพลตที่เหลือ
 const TPL = {
   bgCss: DEF.bgCss, blurAmount: DEF.blur, overlayVal: DEF.overlay, cardBlurPx: DEF.cardBlur, cardBgCss: DEF.cardBg,
-  pageTitle: DEF.title, pageSub: DEF.sub, footerText: DEF.footer, version: ''
+  pageTitle: DEF.title, pageSub: DEF.sub, footerText: DEF.footer, version: '', adminPage: admin ? 'true' : 'false'
 };
 html = html.replace(/<\?!?=\s*(\w+)\s*\?>/g, (all, k) => {
   if (!(k in TPL)) throw new Error('แท็กเทมเพลตที่ไม่รู้จัก: ' + all);
@@ -61,6 +74,7 @@ html = html.replace('</style>\n</head>', [
 // ไอคอนสร้างโดย assets/make-icons.py (เก็บไว้ใน docs/)
 html = html.replace('<meta charset="utf-8">', [
   '<meta charset="utf-8">',
+  admin ? '<script>window.__ADMIN__=true</script>' : '<script>if(/[?&]page=admin(&|$)/.test(location.search))location.replace("admin.html")</script>',
   // viewport-fit=cover ให้เนื้อหา/พื้นหลังเต็มจอ iPhone (ใช้ env(safe-area-inset-*) ใน CSS เว้นรอยบากและแถบปัดด้านล่าง)
   '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">',
   // เมื่อเพิ่มลงหน้าจอโฮมของ iOS: แถบสถานะโปร่งใส ตัวอักษร (เวลา/แบตเตอรี่) เป็นสีขาวทับพื้นหลังของเว็บ
@@ -77,6 +91,8 @@ html = html.replace('<meta charset="utf-8">', [
   // ใช้สีที่จำไว้จากครั้งก่อนทันที (ก่อนวาดหน้าแรก) เพื่อไม่ให้แถบบน/ล่างกระพริบเป็นสีอื่นตอนรีเฟรช
   '<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>'
 ].join('\n'));
+return { html: html, app: app };
+}
 
 const MANIFEST = {
   name: 'Resource Portal', short_name: 'Portal', id: './', start_url: './', scope: './', display: 'standalone', lang: 'th', orientation: 'any',
@@ -204,7 +220,7 @@ const LOADER = `/* โหลดค่าตั้งค่าหน้าเว�
     var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + ${JSON.stringify(WEB_VERSION)}; // เวอร์ชันของหน้าเว็บชุดนี้ อ่านจาก APP_VERSION ใน Code.gs ตอน build
     topColor(b.bgCss, b.overlay);
     window.__BOOT__ = b;
-    var s = document.createElement('script'); s.src = 'app.js'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.src = window.__ADMIN__ ? 'app.admin.js' : 'app.js'; document.body.appendChild(s);
     debugPanel();
   }
   var api = window.PORTAL_API;
@@ -225,11 +241,14 @@ window.PORTAL_API = 'https://script.google.com/macros/s/PASTE_DEPLOYMENT_ID/exec
 `;
 
 fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(OUT, 'index.html'), html);
-fs.writeFileSync(path.join(OUT, 'app.js'), app + '\n');
+const PUB = make(false), ADM = make(true);
+fs.writeFileSync(path.join(OUT, 'index.html'), PUB.html);
+fs.writeFileSync(path.join(OUT, 'app.js'), PUB.app + '\n');
+fs.writeFileSync(path.join(OUT, 'admin.html'), ADM.html);
+fs.writeFileSync(path.join(OUT, 'app.admin.js'), ADM.app + '\n');
 fs.writeFileSync(path.join(OUT, 'shim.js'), SHIM);
 fs.writeFileSync(path.join(OUT, 'loader.js'), LOADER);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 fs.writeFileSync(path.join(OUT, 'manifest.webmanifest'), JSON.stringify(MANIFEST, null, 2) + '\n');
 if (!fs.existsSync(path.join(OUT, 'config.js'))) fs.writeFileSync(path.join(OUT, 'config.js'), CONFIG);
-console.log('สร้าง docs/ เรียบร้อย: index.html, app.js, shim.js, loader.js' + (fs.existsSync(path.join(OUT, 'config.js')) ? ', config.js' : ''));
+console.log('สร้าง docs/ เรียบร้อย: index.html, admin.html, app.js, app.admin.js, shim.js, loader.js' + (fs.existsSync(path.join(OUT, 'config.js')) ? ', config.js' : ''));

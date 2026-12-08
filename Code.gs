@@ -1,5 +1,5 @@
 /**
- * Resource Portal — Code.gs (v3.6)
+ * Resource Portal — Code.gs (v3.7)
  *
  * เสิร์ฟหน้าเว็บได้ 2 แบบ: (1) Apps Script เสิร์ฟ Index.html เอง  (2) หน้าเว็บบน GitHub Pages (โฟลเดอร์ docs/) เรียก doPost/doGet?boot=1 เป็น JSON
  *
@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.6.0";
+const APP_VERSION = "3.7.0";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
@@ -267,15 +267,31 @@ function doGet(e) {
     catch (err) { return jsonOut_({ error: err && err.message ? err.message : String(err) }); }
   }
   const pub = publicSettings_(readSettings_());
-  const tmp = HtmlService.createTemplateFromFile('Index');
+  let admin = !!(e && e.parameter && e.parameter.page === 'admin');
+  // หน้าปกติไม่มีโค้ดส่วนผู้ดูแลเลย (ตัดบล็อก @admin ใน Index.html ออกก่อนประมวลผลเทมเพลต) ส่วนหน้า ?page=admin ได้ครบ
+  // ถ้าอ่านไฟล์แบบดิบไม่ได้ ให้ถอยกลับไปใช้ Index ทั้งไฟล์เหมือนรุ่นก่อน (ยังใช้งานได้ แต่ไม่ได้แยกหน้า)
+  let tmp = null;
+  try {
+    const raw = HtmlService.createHtmlOutputFromFile('Index').getContent();
+    if (raw.indexOf('<?!= boot ?>') > -1) tmp = HtmlService.createTemplate(splitAdmin_(raw, admin));
+  } catch (err) {}
+  if (!tmp) { tmp = HtmlService.createTemplateFromFile('Index'); admin = true; } // ถอยกลับ: ไฟล์เต็ม ต้องให้ผู้ดูแลล็อกอินได้ที่หน้าปกติเหมือนเดิม
+  tmp.adminPage = admin ? 'true' : 'false';
   tmp.bgCss = pub.bgCss; tmp.blurAmount = pub.blur;
   tmp.overlayVal = (pub.overlay / 100).toFixed(2); tmp.cardBlurPx = pub.cardBlur; tmp.cardBgCss = pub.cardBg;
   tmp.pageTitle = pub.title; tmp.pageSub = pub.sub; tmp.footerText = pub.footer;
   tmp.version = APP_VERSION;
   tmp.boot = JSON.stringify(pub).replace(/</g, '\\u003c'); // ส่งค่าตั้งค่าให้หน้าเว็บ (กัน </script>)
-  return tmp.evaluate().setTitle('Resource Portal')
+  return tmp.evaluate().setTitle(admin ? 'Resource Portal · ผู้ดูแล' : 'Resource Portal')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// แยกหน้า: บล็อกที่ครอบด้วย <!--@admin-->…<!--@/admin--> และ /*@admin*/…/*@/admin*/ ใน Index.html เป็นส่วนของผู้ดูแล
+// admin=false → ตัดทิ้งทั้งบล็อก | admin=true → เอาเฉพาะตัวคั่นออก
+function splitAdmin_(src, admin) {
+  const H = /<!--@admin-->\n?([\s\S]*?)<!--@\/admin-->\n?/g, J = /\/\*@admin\*\/\n?([\s\S]*?)\/\*@\/admin\*\/\n?/g;
+  return String(src).replace(H, admin ? '$1' : '').replace(J, admin ? '$1' : '');
 }
 
 function getSettings(t) {
