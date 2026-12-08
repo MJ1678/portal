@@ -1,522 +1,1040 @@
-const APP_VERSION = "2.2.0";
+/**
+ * Resource Portal — Code.gs (v3.7)
+ *
+ * เสิร์ฟหน้าเว็บได้ 2 แบบ: (1) Apps Script เสิร์ฟ Index.html เอง  (2) หน้าเว็บบน GitHub Pages (โฟลเดอร์ docs/) เรียก doPost/doGet?boot=1 เป็น JSON
+ *
+ * ชีตที่ใช้: DATA (ลิงก์) · custom (ผู้ดูแล + ตั้งค่าหน้าเว็บ) · USERS (ผู้ใช้ทั่วไป) · LOG (สถิติ)
+ *            DEVICES (ค่าที่จำแยกเครื่อง) · TRASH (ถังขยะ) · AUDIT (ประวัติการแก้ไข) · NOTES (โน้ตลับที่เข้ารหัส)  — ชีตที่ยังไม่มีจะถูกสร้างให้เอง
+ *
+ * ความปลอดภัย: รหัสผ่านเก็บแบบเข้ารหัส (SHA-256 + salt) · ล็อกอินแล้วได้โทเคนชั่วคราว (6 ชม.) ไม่ส่งรหัสผ่านซ้ำ
+ *              ล็อกอินผิดเกิน 5 ครั้งจะถูกล็อก 10 นาที · รหัสผ่านแบบเก่า (ข้อความธรรมดา) จะถูกแปลงให้เองเมื่อล็อกอินสำเร็จ
+ *              โน้ตลับ: เข้ารหัสก่อนลงชีต NOTES (HMAC-SHA256 CTR + ตรวจความถูกต้อง) กุญแจเก็บใน Script Properties (NOTE_KEY) ไม่อยู่ในชีต
+ *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
+ */
+
+const APP_VERSION = "3.7.0";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
-const TZ = "Asia/Bangkok";       // เขตเวลาที่ใช้ตัดสินวันเริ่ม/วันซ่อนของลิงก์
-const DEFAULT_BG = "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?q=80&w=2071&auto=format&fit=crop";
-const DEFAULT_BG_COLOR = "#0b1215";
-const MAX_FAILS = 5;             // ใส่รหัสผิดได้กี่ครั้งก่อนถูกล็อก
-const LOCK_SECONDS = 600;        // ถูกล็อกกี่วินาที (10 นาที)
-const CACHE_SECONDS = 60;        // ผู้เข้าชมทั่วไปอาจเห็นข้อมูลช้ากว่าชีตได้ไม่เกินเท่านี้
-const MSG_BLOCKED = "ใส่รหัสผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่";
-const MSG_NOTFOUND = "ไม่พบรายการนี้ในชีต DATA (อาจถูกลบหรือแก้ไขไปแล้ว)";
-var CACHE_NS = "";               // ใช้ตอนรันชุดทดสอบเพื่อไม่ให้ปนกับแคชจริง
+const DEFAULT_TITLE = "PORTAL";
+const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
+// พื้นหลังสำรองเมื่อไม่ได้ตั้งภาพ — ถ้าอยากใช้ภาพแทน ให้เปลี่ยนเป็น 'url("https://...")'
+const DEFAULT_BG_CSS = "linear-gradient(135deg,#0d1f1a 0%,#10302a 45%,#0a1a24 100%)";
+// DATA: id | title | desc | link | category | status | tag | active | start | end | access | health | fails | icon | color | tag_at (วันที่ตั้งป้ายใหม่/อัปเดต)
+const DATA_HEADERS = ['id', 'title', 'desc', 'link', 'category', 'status', 'tag', 'active', 'start', 'end', 'access', 'health', 'fails', 'icon', 'color', 'tag_at'];
+const COLS = DATA_HEADERS.length;
+const SESSION_TTL = 21600; // วินาที (6 ชม. = สูงสุดของ CacheService)
+const CACHE_TTL = 300;     // แคชข้อมูล/ตั้งค่า 5 นาที (ล้างทันทีเมื่อมีการแก้ไข)
+const TRASH_DAYS = 30, LOG_DAYS = 180;
+const NOTE_MAX = 2000;     // โน้ตลับยาวสุด (ตัวอักษร)
 
-// ชีต DATA: id | title | desc | link | category | status | tag | active | start | end | access
-// ชีต custom: A user | B password | C image_id | D blur | E footer | F bg_on | G bg_color | H portal_url | I notify_email
-// ชีต USERS: user | password | groups | name | active | email   (email ใช้ล็อกอินอัตโนมัติด้วยบัญชี Google)
-// ชีต AUDIT (ประวัติการแก้ไข), LINKCHECK (ผลตรวจลิงก์), LOG (สถิติ), DEVICES (ค่าที่จำตามเครื่อง)
-const EMAIL_RE = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
-const CHK_HEADERS = ['id', 'title', 'link', 'code', 'result', 'note', 'checked'];
-
+// ---------- พื้นฐาน ----------
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sh_(n) { return ss_().getSheetByName(n); }
+function tz_() { return ss_().getSpreadsheetTimeZone() || 'Asia/Bangkok'; }
+function cache_() { return CacheService.getScriptCache(); }
+function clip_(x, n) { return Array.from(String(x == null ? '' : x).trim()).slice(0, n).join(''); }
+function catOf_(c) { return String(c == null ? '' : c).trim() || 'ทั่วไป'; }
+function ymd_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  const s = String(v == null ? '' : v).trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
+function api_(fn) { try { return fn(); } catch (e) { return { error: e.message || String(e) }; } }
 
-// ---------- ตั้งค่าหน้าตา ----------
-function settings_() {
-  const st = { imageId: '', bgUrl: DEFAULT_BG, defBg: DEFAULT_BG, blur: 12, bgOn: true, bgColor: DEFAULT_BG_COLOR, portalUrl: '' };
-  const sheet = sh_('custom');
-  if (sheet) {
-    const c = sheet.getRange("C2:I2").getValues()[0];
-    const id = c[0] ? c[0].toString().trim() : '';
-    if (id) { st.imageId = id; st.bgUrl = "https://lh3.googleusercontent.com/u/0/d/" + id; }
-    const b = parseFloat(c[1]); if (!isNaN(b)) st.blur = b;
-    st.bgOn = String(c[3]).toUpperCase() !== 'FALSE';
-    const col = String(c[4]).trim(); if (/^#[0-9a-fA-F]{6}$/.test(col)) st.bgColor = col;
-    const pu = String(c[5]).trim(); if (/^https?:\/\/\S+$/i.test(pu)) st.portalUrl = pu;
+// กันแอดมินหลายคนเขียนชีตชนกัน
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { throw new Error("ระบบกำลังบันทึกข้อมูลอยู่ กรุณาลองใหม่อีกครั้ง"); }
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+// แคชค่าขนาดใหญ่ (CacheService จำกัด ~100KB ต่อคีย์ จึงแบ่งเป็นก้อนๆ)
+function cachePutBig_(key, str, ttl) {
+  const size = 30000, n = Math.max(1, Math.ceil(str.length / size)), o = {};
+  for (let i = 0; i < n; i++) o[key + ':' + i] = str.substr(i * size, size);
+  o[key + ':n'] = String(n);
+  try { cache_().putAll(o, ttl); } catch (e) {}
+}
+function cacheGetBig_(key) {
+  const c = cache_(), n = Number(c.get(key + ':n'));
+  if (!n) return null;
+  const keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+  const got = c.getAll(keys); let out = '';
+  for (let i = 0; i < n; i++) { const v = got[key + ':' + i]; if (v == null) return null; out += v; }
+  return out;
+}
+function cacheDropBig_(key) {
+  const c = cache_(), n = Number(c.get(key + ':n')) || 0, keys = [key + ':n'];
+  for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+  c.removeAll(keys);
+}
+function bust_() { cacheDropBig_('data'); cache_().remove('cfg2'); cache_().remove('stats'); }
+
+// แก้ข้อมูลในชีตด้วยมือ → ล้างแคชให้เห็นผลทันที
+function onEdit(e) {
+  try {
+    const n = e && e.range ? e.range.getSheet().getName() : '';
+    if (n === 'DATA' || n === 'custom') bust_();
+  } catch (x) {}
+}
+
+// ---------- รหัสผ่าน / ผู้ใช้ / เซสชัน ----------
+function hex_(bytes) { return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join(''); }
+function hashPw_(pw, salt) {
+  salt = salt || Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pw, Utilities.Charset.UTF_8);
+  return 'sha256$' + salt + '$' + hex_(d);
+}
+function isHashed_(v) { return /^sha256\$[0-9a-f]{16}\$[0-9a-f]{64}$/.test(String(v)); }
+function pwOk_(stored, input) {
+  stored = String(stored == null ? '' : stored); input = String(input == null ? '' : input);
+  if (isHashed_(stored)) return hashPw_(input, stored.split('$')[1]) === stored;
+  return stored !== '' && stored === input; // รหัสแบบเก่า (ยังไม่เข้ารหัส)
+}
+
+function usersSheet_() {
+  let s = sh_('USERS');
+  if (!s) {
+    s = ss_().insertSheet('USERS');
+    s.getRange('A1:F1').setValues([['user', 'password', 'groups', 'name', 'active', 'links']]).setFontWeight('bold');
+    s.getRange('A:B').setNumberFormat('@'); s.getRange('F:F').setNumberFormat('@'); s.setFrozenRows(1); s.setColumnWidths(1, 6, 150);
   }
-  return st; // ค่านี้ถูกฝังในหน้าเว็บสาธารณะ จึงห้ามใส่ข้อมูลลับ (อีเมลแจ้งเตือนอยู่ใน notifyEmail_ แยกต่างหาก)
+  if (String(s.getRange('F1').getValue()).trim() === '') { // ผู้ใช้เดิมที่ยังไม่มีคอลัมน์ links
+    s.getRange('F1').setValue('links').setFontWeight('bold'); s.getRange('F:F').setNumberFormat('@');
+  }
+  return s;
 }
-
-function notifyEmail_() {
-  const s = sh_('custom'), v = s ? String(s.getRange('I2').getValue()).trim().toLowerCase() : '';
-  return EMAIL_RE.test(v) ? v : '';
+function readUsers_() {
+  const s = sh_('USERS');
+  if (!s || s.getLastRow() < 2) return [];
+  return s.getRange(2, 1, s.getLastRow() - 1, 6).getValues().map((r, i) => {
+    const user = String(r[0]).trim();
+    return { row: i + 2, user: user, pw: r[1], groups: String(r[2]).split(',').map(x => x.trim()).filter(Boolean),
+             name: String(r[3] || '').trim() || user, active: String(r[4]).toUpperCase() !== 'FALSE',
+             links: String(r[5] == null ? '' : r[5]).split(',').map(x => x.trim()).filter(Boolean) }; // id ลิงก์ที่ให้สิทธิ์รายคน
+  }).filter(u => u.user);
 }
-
-function isLight_(hex) {
-  const v = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16) / 255);
-  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.55;
-}
-
-// หน้าสำหรับพนักงาน = ลิงก์เว็บปกติ | หน้าผู้ดูแล = ต่อท้ายลิงก์ด้วย ?page=admin (หน้าปกติไม่มีโค้ดส่วนผู้ดูแลเลย)
-function doGet(e) {
-  const adminPage = !!(e && e.parameter && e.parameter.page === 'admin');
-  let st;
-  try { st = settings_(); } catch (err) { console.log(err.toString()); st = { imageId: '', bgUrl: DEFAULT_BG, defBg: DEFAULT_BG, blur: 12, bgOn: true, bgColor: DEFAULT_BG_COLOR, portalUrl: '' }; }
-  const tmp = HtmlService.createTemplateFromFile('Index');
-  tmp.adminPage = adminPage; tmp.adminFlag = adminPage ? '1' : '';
-  tmp.bgUrl = st.bgUrl; tmp.blurAmount = st.blur + 'px'; tmp.bgColor = st.bgColor;
-  tmp.bodyClass = st.bgOn ? '' : ('noimg' + (isLight_(st.bgColor) ? ' light' : ''));
-  tmp.bgJson = JSON.stringify(st).replace(/</g, '\\u003c');
-  tmp.version = APP_VERSION; tmp.footerText = getFooter_();
-  return tmp.evaluate().setTitle(adminPage ? 'Resource Portal · ผู้ดูแล' : 'Resource Portal')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-}
-
-// ---------- รหัสผ่าน: เก็บเป็นแฮช และล็อกเมื่อใส่ผิดซ้ำ ----------
-function hex_(bytes) { return bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join(''); }
-function sha_(s) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)); }
-function hashPw_(pass, salt) {
-  salt = salt || Utilities.getUuid().replace(/-/g, '').slice(0, 12);
-  return 'sha256$' + salt + '$' + sha_(salt + ':' + pass);
-}
-function isHashed_(v) { return String(v).indexOf('sha256$') === 0; }
-// รหัสที่ยังเป็นข้อความธรรมดาในชีตก็ยังใช้ได้ และจะถูกแปลงเป็นแฮชให้เองตอนล็อกอินสำเร็จ
-function pwMatch_(stored, pass) {
-  stored = String(stored);
-  if (isHashed_(stored)) { const p = stored.split('$'); return p.length === 3 && sha_(p[1] + ':' + pass) === p[2]; }
-  return stored !== '' && stored === pass;
-}
-function upgradePw_(s, row, pass) { try { s.getRange(row, 2).setNumberFormat('@').setValue(hashPw_(pass)); } catch (e) {} }
-
-function cacheKey_(k) { return CACHE_NS + k; }
-function failKey_(u) { return cacheKey_('fail:' + sha_(String(u).toLowerCase()).slice(0, 24)); }
-function isBlocked_(u) { const v = CacheService.getScriptCache().get(failKey_(u)); return !!v && parseInt(v, 10) >= MAX_FAILS; }
-function noteFail_(u) {
-  const c = CacheService.getScriptCache(), k = failKey_(u), n = (parseInt(c.get(k), 10) || 0) + 1;
-  c.put(k, String(n), LOCK_SECONDS);
-  if (n === MAX_FAILS && isAdminName_(u)) audit_('(ระบบ)', 'ล็อกบัญชีผู้ดูแลชั่วคราว', u, 'ใส่รหัสผิดครบ ' + MAX_FAILS + ' ครั้ง');
-}
-function clearFails_(u) { CacheService.getScriptCache().remove(failKey_(u)); }
-
-function findAdmin_(u, p) {
+function userRow_(name) { const k = String(name).trim().toLowerCase(); return readUsers_().filter(u => u.user.toLowerCase() === k)[0] || null; }
+function adminRows_() {
   const s = sh_('custom');
-  if (!s || s.getLastRow() < 2) return null;
-  const rows = s.getRange(2, 1, s.getLastRow() - 1, 2).getValues();
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).trim() !== u || !pwMatch_(rows[i][1], p)) continue;
-    if (!isHashed_(rows[i][1])) upgradePw_(s, i + 2, p);
-    return { admin: true, user: u, name: u, groups: [] };
-  }
-  return null;
+  if (!s || s.getLastRow() < 2) return [];
+  return s.getRange(2, 1, s.getLastRow() - 1, 2).getValues()
+    .map((r, i) => ({ row: i + 2, user: String(r[0]).trim(), pw: r[1] })).filter(a => a.user);
 }
 
-// หาตำแหน่งคอลัมน์ email / links ในชีต USERS จากหัวคอลัมน์ (เลขคอลัมน์เริ่มที่ 1, ไม่พบ = 0)
-function ucols_(s) {
-  const h = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map(x => String(x).trim().toLowerCase());
-  return { email: h.indexOf('email') + 1, links: h.indexOf('links') + 1, width: h.length };
-}
-// คอลัมน์ links = รหัสลิงก์ (id) ที่ผู้ใช้คนนี้ได้รับสิทธิ์รายคน คั่นด้วย ,
-function userLinks_(r, c) {
-  return c.links ? String(r[c.links - 1]).split(',').map(x => x.trim()).filter(Boolean) : [];
-}
-
-function findUser_(u, p) {
-  const s = sh_('USERS');
-  if (!s || s.getLastRow() < 2) return null;
-  const c = ucols_(s);
-  const rows = s.getRange(2, 1, s.getLastRow() - 1, Math.max(5, c.width)).getValues();
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    if (String(r[0]).trim() !== u || String(r[4]).toUpperCase() === 'FALSE' || !pwMatch_(r[1], p)) continue;
-    if (!isHashed_(r[1])) upgradePw_(s, i + 2, p);
-    return { admin: false, user: u, name: String(r[3] || u),
-             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean), links: userLinks_(r, c) };
-  }
-  return null;
-}
-
-// คืน {admin,user,name,groups} | {blocked:true} | null  (ชื่อหรือรหัสว่างไม่ผ่านเสมอ)
-function authenticate_(u, p) {
-  u = String(u == null ? '' : u).trim(); p = String(p == null ? '' : p);
+// ตรวจชื่อผู้ใช้/รหัสผ่าน → { admin, user, name } หรือ null
+function authUser_(u, p) {
+  u = String(u || '').trim(); p = String(p == null ? '' : p);
   if (!u || !p) return null;
-  if (isBlocked_(u)) return { blocked: true };
-  const w = findAdmin_(u, p) || findUser_(u, p);
-  if (w) { clearFails_(u); return w; }
-  noteFail_(u);
-  return null;
-}
-
-// ---------- ล็อกอินอัตโนมัติด้วยบัญชี Google (SSO) ----------
-// ใช้ได้เมื่อ Deploy เป็น "Anyone within <โดเมนของคุณ>" (Google Workspace) เท่านั้น มิฉะนั้น Google จะไม่บอกอีเมลผู้เข้าชม
-// จับคู่กับคอลัมน์ email ในชีต USERS และได้สิทธิ์เป็นผู้ใช้ทั่วไปเท่านั้น (ผู้ดูแลต้องใส่รหัสผ่านเสมอ)
-function sessionEmail_() {
-  try { return String(Session.getActiveUser().getEmail() || '').trim().toLowerCase(); } catch (e) { return ''; }
-}
-
-function ssoUser_() {
-  const em = sessionEmail_();
-  if (!em) return null;
-  const s = sh_('USERS');
-  if (!s || s.getLastRow() < 2) return null;
-  const c = ucols_(s);
-  if (!c.email) return null;
-  const rows = s.getRange(2, 1, s.getLastRow() - 1, Math.max(5, c.width)).getValues();
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i], name = String(r[0]).trim();
-    if (!name || String(r[c.email - 1]).trim().toLowerCase() !== em || String(r[4]).toUpperCase() === 'FALSE') continue;
-    return { admin: false, sso: true, user: name, name: String(r[3] || name),
-             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean), links: userLinks_(r, c) };
+  const k = u.toLowerCase();
+  const a = adminRows_().filter(x => x.user.toLowerCase() === k && pwOk_(x.pw, p))[0];
+  if (a) {
+    if (!isHashed_(a.pw)) sh_('custom').getRange(a.row, 2).setNumberFormat('@').setValue(hashPw_(p));
+    return { admin: true, user: a.user, name: a.user };
+  }
+  const m = readUsers_().filter(x => x.user.toLowerCase() === k && x.active && pwOk_(x.pw, p))[0];
+  if (m) {
+    if (!isHashed_(m.pw)) sh_('USERS').getRange(m.row, 2).setNumberFormat('@').setValue(hashPw_(p));
+    return { admin: false, user: m.user, name: m.name };
   }
   return null;
-}
-
-// ส่งชื่อ+รหัสมา = ใช้ตามนั้นเท่านั้น | ไม่ส่งอะไรมา = ลองใช้บัญชี Google ที่เปิดหน้าเว็บอยู่
-function whoami_(u, p) {
-  if (u || p) { const w = authenticate_(u, p); return w && !w.blocked ? w : null; }
-  return ssoUser_();
-}
-function auth_(u, p) { const w = authenticate_(u, p); if (!w || w.blocked || !w.admin) throw new Error("Unauthorized"); }
-
-function checkLogin(user, pass) {
-  const w = authenticate_(user, pass);
-  if (w && w.blocked) return { success: false, message: MSG_BLOCKED };
-  return w && w.admin ? { success: true } : { success: false, message: "ข้อมูลไม่ถูกต้อง" };
 }
 
 function login(u, p) {
-  const w = authenticate_(u, p);
-  if (w && w.blocked) return { success: false, message: MSG_BLOCKED };
-  if (w && w.admin) audit_(w.user, 'เข้าสู่ระบบผู้ดูแล', '', '');
-  return w ? { success: true, admin: w.admin, name: w.name } : { success: false, message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" };
+  u = String(u || '').trim();
+  const fk = 'f:' + u.toLowerCase().slice(0, 40), c = cache_();
+  if (Number(c.get(fk) || 0) >= 5) return { success: false, message: "ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่" };
+  const w = authUser_(u, p);
+  if (!w) { c.put(fk, String(Number(c.get(fk) || 0) + 1), 600); return { success: false, message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }; }
+  c.remove(fk);
+  const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  c.put('s:' + token, JSON.stringify({ admin: w.admin, user: w.user }), SESSION_TTL);
+  return { success: true, admin: w.admin, name: w.name, token: token };
 }
+function logout(t) { if (t) cache_().remove('s:' + t); return true; }
 
-// ---------- ข้อมูลลิงก์ ----------
-function t_(v, max) { // ตัดความยาว และกันข้อความที่ขึ้นต้นด้วย = + - @ ไม่ให้ชีตตีความเป็นสูตร
-  v = String(v == null ? '' : v).trim().slice(0, max);
-  return /^[=+\-@]/.test(v) ? "'" + v : v;
+// โทเคน → ผู้ใช้ปัจจุบัน (อ่านกลุ่ม/สถานะล่าสุดจากชีต USERS ทุกครั้ง) หรือ null
+function who_(t) {
+  if (!t) return null;
+  const raw = cache_().get('s:' + t);
+  if (!raw) return null;
+  let s; try { s = JSON.parse(raw); } catch (e) { return null; }
+  if (s.admin) return { admin: true, user: s.user, name: s.user, groups: [] };
+  const u = userRow_(s.user);
+  if (!u || !u.active) return null;
+  return { admin: false, user: u.user, name: u.name, groups: u.groups.map(g => g.toLowerCase()), links: u.links };
 }
-
-// รหัสรายการ: เวลา + เลขสุ่ม 3 หลัก กันซ้ำเมื่อบันทึกพร้อมกันภายในมิลลิวินาทีเดียวกัน
-function newId_() { return String(new Date().getTime()) + ('00' + Math.floor(Math.random() * 1000)).slice(-3); }
-
-function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
-
-// รับค่าวันที่ได้ทั้ง yyyy-mm-dd และ dd/mm/yyyy (ปี พ.ศ. ก็ได้) แล้วคืน yyyy-mm-dd
-function normDate_(v) {
-  v = String(v == null ? '' : v).trim();
-  if (!v) return '';
-  let a, y, m, d;
-  if ((a = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { y = +a[1]; m = +a[2]; d = +a[3]; }
-  else if ((a = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) { d = +a[1]; m = +a[2]; y = +a[3]; }
-  else return '';
-  if (y > 2400) y -= 543;
-  if (m < 1 || m > 12 || d < 1 || d > 31) return '';
-  return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2);
-}
-
-function cell_(k, v) {
-  if (v instanceof Date) return Utilities.formatDate(v, TZ, (k === 'start' || k === 'end') ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm');
-  if (k === 'start' || k === 'end') return normDate_(v);
-  return v == null ? '' : String(v);
-}
-
-function isLive_(it, today) {
-  if (String(it.active).toUpperCase() === 'FALSE') return false;
-  if (it.start && today < it.start) return false;
-  if (it.end && today > it.end) return false;   // ซ่อนหลังวันที่สิ้นสุด (วันสุดท้ายยังแสดง)
-  return true;
-}
-
-function ensureHeaders_(s) {
-  if (s.getRange("F1").getValue() === "") {
-    s.getRange("F1:J1").setValues([["status", "tag", "active", "start", "end"]]);
-    s.getRange("I:J").setNumberFormat("@"); // วันที่เก็บเป็นข้อความ yyyy-mm-dd
-  }
-  if (s.getRange("K1").getValue() === "") s.getRange("K1").setValue("access");
-}
-
-// แถวที่พิมพ์เพิ่มเองในชีตแต่ยังไม่มี id จะได้ id อัตโนมัติ (ทำในตัวล็อก ไม่ให้สองคนเขียนทับกัน)
-function fillIds_(sheetName, nameCol) {
-  const l = LockService.getScriptLock(); l.waitLock(15000);
-  try {
-    const s = sh_(sheetName || 'DATA'), n = s.getLastRow(), k = nameCol || 2;
-    if (n < 2 || String(s.getRange("A1").getValue()).trim().toLowerCase() !== 'id') return;
-    const v = s.getRange(2, 1, n - 1, k).getValues(), t = new Date().getTime();
-    let changed = false;
-    v.forEach((r, i) => { if (!r[0] && r[k - 1]) { r[0] = String(t + i); changed = true; } });
-    if (changed) {
-      const c = s.getRange(2, 1, n - 1, 1);
-      c.setNumberFormat("@"); c.setValues(v.map(r => [r[0]]));
-      clearCache_();
-    }
-  } finally { l.releaseLock(); }
-}
-
-function readItems_() {
-  const s = sh_('DATA');
-  if (!s) throw new Error("ไม่พบชีต 'DATA'");
-  let v = s.getDataRange().getValues();
-  if (v.length > 1 && v.slice(1).some(r => !r[0] && r[1])) { fillIds_(); v = s.getDataRange().getValues(); }
-  const h = v[0].map(x => String(x).trim().toLowerCase());
-  if (h.indexOf('id') < 0) throw new Error("ชีต DATA ต้องมีหัวคอลัมน์ id ที่คอลัมน์ A (แล้วตามด้วย title, desc, link, category ...)");
-  return v.slice(1).filter(r => r[0] !== '' && r[0] != null).map(r => {
-    const o = {}; h.forEach((k, i) => { if (k) o[k] = cell_(k, r[i]); }); return o;
-  });
-}
-
-function clearCache_() { try { CacheService.getScriptCache().remove(cacheKey_('items')); } catch (e) {} }
-
-function allItems_(fresh) {
-  const c = CacheService.getScriptCache(), key = cacheKey_('items');
-  if (!fresh) { const hit = c.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
-  const items = readItems_();
-  try { c.put(key, JSON.stringify(items), CACHE_SECONDS); } catch (e) {} // ใหญ่เกิน 100KB ก็ข้ามแคช
-  return items;
-}
-
-function getFooter_() {
-  const s = sh_('custom'), v = s ? s.getRange("E2").getValue() : "";
-  return v ? v.toString() : DEFAULT_FOOTER;
-}
-
-function getData(user, pass) {
-  try {
-    const who = whoami_(user, pass), admin = !!(who && who.admin);
-    if (admin) { const d = sh_('DATA'); if (d) ensureHeaders_(d); }
-    let items = allItems_(admin);
-    if (!admin) { const today = today_(); items = items.filter(it => isLive_(it, today) && canSee_(it, who)).map(it => { delete it.access; return it; }); }
-    const out = { items: items, version: APP_VERSION, footer: getFooter_() };
-    if (who && !who.admin) out.me = { name: who.name, sso: !!who.sso };
-    if (admin) {
-      out.groups = allGroups_(); out.notifyEmail = notifyEmail_();
-      const m = chkMap_(); let broken = 0, warn = 0, at = '';
-      items.forEach(it => {
-        const c = m[it.id]; if (!c) return;
-        it.chk = c.res; it.chkCode = c.code; it.chkNote = c.note; if (c.at > at) at = c.at;
-        if (String(it.active).toUpperCase() === 'FALSE') return; // ลิงก์ที่ซ่อนอยู่ไม่นับเป็นปัญหา
-        if (c.res === 'broken') broken++; else if (c.res === 'warn') warn++;
-      });
-      out.check = { broken: broken, warn: warn, at: at };
-    }
-    return out;
-  } catch (e) { return { error: e.toString() }; }
-}
+function needAdmin_(t) { const w = who_(t); if (!w || !w.admin) throw new Error("Unauthorized"); return w; }
 
 // access: ว่าง = ทุกคนเห็น | login = ผู้ล็อกอินทุกคน | ชื่อกลุ่ม (คั่นด้วย ,) = เฉพาะกลุ่มนั้น
+// access: ว่าง = ทุกคนเห็น | login = ผู้ล็อกอินทุกคน | ชื่อกลุ่ม (คั่นด้วย ,) = เฉพาะกลุ่มนั้น
+//         private = เฉพาะผู้ที่ถูกกำหนดสิทธิ์รายคน (คอลัมน์ links ของชีต USERS)
+// นอกจากนี้ผู้ใช้ที่ได้รับสิทธิ์รายคน (links มี id ของลิงก์) จะเห็นลิงก์นั้นเสมอ
 function canSee_(it, who) {
   const a = (it.access || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
   if (!a.length) return true;
   if (!who) return false;
   return who.admin || a.indexOf('login') > -1 || a.some(g => who.groups.indexOf(g) > -1) || (who.links || []).indexOf(String(it.id)) > -1;
 }
-
 function allGroups_() {
-  const s = sh_('USERS');
-  if (!s || s.getLastRow() < 2) return [];
   const set = {};
-  s.getRange(2, 3, s.getLastRow() - 1, 1).getValues().forEach(r =>
-    String(r[0]).split(',').forEach(g => { g = g.trim(); if (g) set[g] = 1; }));
+  readUsers_().forEach(u => u.groups.forEach(g => { set[g] = 1; }));
   return Object.keys(set);
 }
 
-// ---------- การเขียนข้อมูล (ผู้ดูแล) ----------
-// ตรวจสิทธิ์ → ล็อก (กันสองคนเขียนพร้อมกัน) → เขียน → บันทึกประวัติ (AUDIT) → ล้างแคช → ส่งข้อมูลใหม่กลับ
-// fn(ctx) ใส่ ctx.action / ctx.target / ctx.detail เพื่อให้ลงประวัติ (ห้ามใส่รหัสผ่าน)
-function write_(u, p, fn, action) {
-  try {
-    auth_(u, p);
-    const ctx = { action: action || '', target: '', detail: '' };
-    const l = LockService.getScriptLock(); l.waitLock(15000);
-    let res;
-    try {
-      const d = sh_('DATA'); if (d) ensureHeaders_(d);
-      res = fn(ctx); clearCache_();
-      if (ctx.action) audit_(String(u).trim(), ctx.action, ctx.target, ctx.detail);
-    } finally { l.releaseLock(); }
-    return res !== undefined ? res : getData(u, p);
-  } catch (e) { return { error: e.toString() }; }
+// ---------- ตั้งค่าหน้าเว็บ (ชีต custom) ----------
+// C2=ภาพพื้นหลัง D2=blur(px) E2=footer F2=หัวเรื่อง G2=คำอธิบาย H2=ประกาศ I2=ระดับประกาศ J2=ประกาศถึงวันที่
+// K2=ป้ายใหม่หมดอายุ(วัน; 0=ไม่หมดอายุ) L2=เบลอปุ่มลิงก์(px) M2=สีปุ่มลิงก์ N2=ความทึบสีปุ่ม(%) O2=ความมืดฉากหลัง(%)
+function bgSource_(raw) {
+  const v = raw == null ? "" : String(raw).trim();
+  if (!v) return "";
+  const isDrive = /\/d\/[\w-]{10,}/.test(v) || /[?&]id=[\w-]{10,}/.test(v);
+  if (/^https:\/\//i.test(v) && !isDrive) return /^[^\s"'()<>\\]+$/.test(v) ? v : "";
+  const m = v.match(/\/d\/([\w-]{10,})/) || v.match(/[?&]id=([\w-]{10,})/) || v.match(/^([\w-]{10,})$/);
+  return m ? "https://lh3.googleusercontent.com/u/0/d/" + m[1] : "";
 }
 
-// ---------- ประวัติการแก้ไข (ชีต AUDIT: เวลา | ผู้ดูแล | การกระทำ | รายการ | รายละเอียด) ----------
-function auditSheet_() {
-  let s = sh_('AUDIT');
+function num_(x, d, lo, hi) {
+  if (x === '' || x == null) return d;
+  const n = parseFloat(x);
+  return isNaN(n) ? d : Math.max(lo, Math.min(hi, n));
+}
+function cardBg_(hex, alpha) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '')), n = m ? parseInt(m[1], 16) : 0;
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + (num_(alpha, 20, 0, 100) / 100).toFixed(2) + ')';
+}
+function readSettings_() {
+  const c = cache_(), hit = c.get('cfg2');
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  let v = ['', '', '', '', '', '', '', '', '', '', '', '', ''];
+  try { const s = sh_('custom'); if (s) v = s.getRange("C2:O2").getValues()[0]; } catch (e) { console.log(e.toString()); }
+  const t = x => (x == null ? '' : String(x).trim()), lv = t(v[6]), cc = t(v[10]);
+  const st = {
+    image: t(v[0]),
+    blur: num_(v[1], 12, 0, 60),
+    footer: t(v[2]) || DEFAULT_FOOTER,
+    title: t(v[3]) || DEFAULT_TITLE,
+    sub: t(v[4]) || DEFAULT_SUB,
+    banner: t(v[5]),
+    bannerLevel: ['info', 'warn', 'danger'].indexOf(lv) > -1 ? lv : 'info',
+    bannerUntil: ymd_(v[7]),
+    newDays: Math.round(num_(v[8], 14, 0, 365)),
+    cardBlur: num_(v[9], 6, 0, 30),
+    cardColor: /^#[0-9a-fA-F]{6}$/.test(cc) ? cc.toLowerCase() : '#000000',
+    cardAlpha: num_(v[11], 20, 0, 90),
+    overlay: num_(v[12], 50, 0, 90)
+  };
+  try { c.put('cfg2', JSON.stringify(st), CACHE_TTL); } catch (e) {}
+  return st;
+}
+function publicSettings_(st) {
+  const src = bgSource_(st.image);
+  const live = st.banner && (!st.bannerUntil || today_() <= st.bannerUntil);
+  return { bgCss: src ? 'url("' + src + '")' : DEFAULT_BG_CSS, defBg: DEFAULT_BG_CSS, blur: st.blur + 'px',
+           overlay: st.overlay, cardBlur: st.cardBlur + 'px', cardBg: cardBg_(st.cardColor, st.cardAlpha),
+           footer: st.footer, title: st.title, sub: st.sub,
+           banner: live ? { text: st.banner, level: st.bannerLevel } : null };
+}
+function getFooter_() { return readSettings_().footer; }
+
+// ---------- JSON API (ให้หน้าเว็บที่โฮสต์บน GitHub Pages เรียกใช้) ----------
+// หน้าเว็บส่ง POST (Content-Type: text/plain) เป็น JSON {fn, args} แล้วได้ {ok, result} หรือ {ok:false, error} กลับมา
+// เรียกได้เฉพาะฟังก์ชันที่ลงชื่อไว้ในรายการนี้ (ฟังก์ชันตั้งค่า เช่น setup / installTriggers เรียกจากภายนอกไม่ได้)
+// สิทธิ์ของแต่ละฟังก์ชันยังตรวจด้วยโทเคนล็อกอินเหมือนเดิม
+function apiMap_() {
+  return { login, logout, getData, getStats, getSettings, saveSettings, uploadBackground, changePassword,
+           listAudit, getNote, saveNote, saveData, updateData, setActive, deleteData, listTrash, restoreData,
+           purgeData, emptyTrash, moveData, reorderData, renameCategory, moveCategory, listUsers, saveUser,
+           setUserActive, deleteUser, logClick, checkLinksNow, getPrefs, savePrefs };
+}
+function jsonOut_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e) {
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const fn = String(req.fn || ''), map = apiMap_();
+    if (!Object.prototype.hasOwnProperty.call(map, fn)) throw new Error("ไม่รู้จักคำสั่งนี้");
+    return jsonOut_({ ok: true, result: map[fn].apply(null, Array.isArray(req.args) ? req.args : []) });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
+}
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.boot) { // โหมด API: ค่าตั้งค่าหน้าเว็บ (ชื่อ/พื้นหลัง/ประกาศ ฯลฯ) สำหรับ GitHub Pages
+    try { return jsonOut_(Object.assign(publicSettings_(readSettings_()), { version: APP_VERSION })); }
+    catch (err) { return jsonOut_({ error: err && err.message ? err.message : String(err) }); }
+  }
+  const pub = publicSettings_(readSettings_());
+  let admin = !!(e && e.parameter && e.parameter.page === 'admin');
+  // หน้าปกติไม่มีโค้ดส่วนผู้ดูแลเลย (ตัดบล็อก @admin ใน Index.html ออกก่อนประมวลผลเทมเพลต) ส่วนหน้า ?page=admin ได้ครบ
+  // ถ้าอ่านไฟล์แบบดิบไม่ได้ ให้ถอยกลับไปใช้ Index ทั้งไฟล์เหมือนรุ่นก่อน (ยังใช้งานได้ แต่ไม่ได้แยกหน้า)
+  let tmp = null;
+  try {
+    const raw = HtmlService.createHtmlOutputFromFile('Index').getContent();
+    if (raw.indexOf('<?!= boot ?>') > -1) tmp = HtmlService.createTemplate(splitAdmin_(raw, admin));
+  } catch (err) {}
+  if (!tmp) { tmp = HtmlService.createTemplateFromFile('Index'); admin = true; } // ถอยกลับ: ไฟล์เต็ม ต้องให้ผู้ดูแลล็อกอินได้ที่หน้าปกติเหมือนเดิม
+  tmp.adminPage = admin ? 'true' : 'false';
+  tmp.bgCss = pub.bgCss; tmp.blurAmount = pub.blur;
+  tmp.overlayVal = (pub.overlay / 100).toFixed(2); tmp.cardBlurPx = pub.cardBlur; tmp.cardBgCss = pub.cardBg;
+  tmp.pageTitle = pub.title; tmp.pageSub = pub.sub; tmp.footerText = pub.footer;
+  tmp.version = APP_VERSION;
+  tmp.boot = JSON.stringify(pub).replace(/</g, '\\u003c'); // ส่งค่าตั้งค่าให้หน้าเว็บ (กัน </script>)
+  return tmp.evaluate().setTitle(admin ? 'Resource Portal · ผู้ดูแล' : 'Resource Portal')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// แยกหน้า: บล็อกที่ครอบด้วย <!--@admin-->…<!--@/admin--> และ /*@admin*/…/*@/admin*/ ใน Index.html เป็นส่วนของผู้ดูแล
+// admin=false → ตัดทิ้งทั้งบล็อก | admin=true → เอาเฉพาะตัวคั่นออก
+function splitAdmin_(src, admin) {
+  const H = /<!--@admin-->\n?([\s\S]*?)<!--@\/admin-->\n?/g, J = /\/\*@admin\*\/\n?([\s\S]*?)\/\*@\/admin\*\/\n?/g;
+  return String(src).replace(H, admin ? '$1' : '').replace(J, admin ? '$1' : '');
+}
+
+function getSettings(t) {
+  return api_(() => {
+    needAdmin_(t);
+    const st = readSettings_();
+    let appUrl = ''; try { appUrl = ScriptApp.getService().getUrl(); } catch (e) {}
+    return { raw: st, pub: publicSettings_(st), appUrl: appUrl };
+  });
+}
+
+// บันทึกบางส่วนได้: ส่งมาเฉพาะช่องที่ต้องการแก้ ช่องที่ไม่ส่งจะคงค่าเดิม
+function saveSettings(f, t) {
+  return api_(() => {
+    needAdmin_(t); f = f || {};
+    const cur = readSettings_(), has = k => Object.prototype.hasOwnProperty.call(f, k), g = (k, d) => has(k) ? f[k] : d;
+    const image = clip_(g('image', cur.image), 500);
+    if (image && !bgSource_(image)) throw new Error("ลิงก์หรือรหัสภาพไม่ถูกต้อง (ใช้รหัสไฟล์ Drive, ลิงก์แชร์ Drive หรือ https://...)");
+    const lvIn = g('bannerLevel', cur.bannerLevel), lv = ['info', 'warn', 'danger'].indexOf(lvIn) > -1 ? lvIn : 'info';
+    const cc = String(g('cardColor', cur.cardColor)), cardColor = /^#[0-9a-fA-F]{6}$/.test(cc) ? cc.toLowerCase() : '#000000';
+    const row = [
+      image,
+      num_(g('blur', cur.blur), 12, 0, 60),
+      clip_(g('footer', cur.footer), 80) || DEFAULT_FOOTER,
+      clip_(g('title', cur.title), 12) || DEFAULT_TITLE,
+      clip_(g('sub', cur.sub), 80) || DEFAULT_SUB,
+      clip_(g('banner', cur.banner), 200),
+      lv,
+      ymd_(g('bannerUntil', cur.bannerUntil)),
+      Math.round(num_(g('newDays', cur.newDays), 14, 0, 365)),
+      num_(g('cardBlur', cur.cardBlur), 6, 0, 30),
+      cardColor,
+      num_(g('cardAlpha', cur.cardAlpha), 20, 0, 90),
+      num_(g('overlay', cur.overlay), 50, 0, 90)
+    ];
+    withLock_(() => {
+      const s = sh_('custom');
+      if (!s) throw new Error("ไม่พบชีต 'custom'");
+      ['title', 'subtitle', 'banner', 'banner_level', 'banner_until', 'new_days', 'card_blur', 'card_color', 'card_alpha', 'overlay'].forEach((h, i) => {
+        const c = s.getRange(1, 6 + i); if (c.getValue() === '') c.setValue(h).setFontWeight('bold');
+      });
+      s.getRange('J2').setNumberFormat('@');
+      s.getRange('C2:O2').setValues([row]);
+    });
+    bust_(); audit_(t, 'แก้ไขการตั้งค่า', '');
+    return { ok: true, settings: publicSettings_(readSettings_()) };
+  });
+}
+
+// อัปโหลดภาพพื้นหลัง (หน้าเว็บย่อเป็น JPEG ก่อนส่ง) → เก็บในโฟลเดอร์ Drive "Portal Assets" แล้วคืนรหัสไฟล์
+function uploadBackground(dataUrl, t) {
+  return api_(() => {
+    needAdmin_(t);
+    const str = String(dataUrl || ''), m = /^data:(image\/(?:jpeg|png|webp));base64,/.exec(str);
+    if (!m) throw new Error("ไฟล์ภาพไม่ถูกต้อง (รองรับ JPG / PNG / WEBP)");
+    const bytes = Utilities.base64Decode(str.slice(m[0].length));
+    if (bytes.length > 8 * 1024 * 1024) throw new Error("ไฟล์ใหญ่เกินไป (สูงสุด 8 MB)");
+    const ext = m[1] === 'image/png' ? '.png' : m[1] === 'image/webp' ? '.webp' : '.jpg';
+    const it = DriveApp.getFoldersByName('Portal Assets');
+    const folder = it.hasNext() ? it.next() : DriveApp.createFolder('Portal Assets');
+    const file = folder.createFile(Utilities.newBlob(bytes, m[1], 'portal-bg-' + Date.now() + ext));
+    let shared = 'anyone';
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
+    catch (e1) {
+      try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); shared = 'domain'; }
+      catch (e2) { shared = 'none'; }
+    }
+    return { ok: true, id: file.getId(), shared: shared };
+  });
+}
+
+// เปลี่ยนรหัสผ่านของผู้ดูแลที่ล็อกอินอยู่
+function changePassword(newPass, t) {
+  return api_(() => {
+    const w = needAdmin_(t), np = String(newPass || '');
+    if (np.length < 6 || np.length > 64) throw new Error("รหัสผ่านใหม่ต้องยาว 6–64 ตัวอักษร");
+    withLock_(() => {
+      const a = adminRows_().filter(x => x.user.toLowerCase() === w.user.toLowerCase())[0];
+      if (!a) throw new Error("ไม่พบบัญชีผู้ดูแล");
+      sh_('custom').getRange(a.row, 2).setNumberFormat('@').setValue(hashPw_(np));
+    });
+    audit_(t, 'เปลี่ยนรหัสผ่านผู้ดูแล', w.user);
+    return { ok: true };
+  });
+}
+
+// ---------- ประวัติการแก้ไข ----------
+function audit_(t, action, target, detail) {
+  try {
+    const w = who_(t);
+    let s = sh_('AUDIT');
+    if (!s) { s = ss_().insertSheet('AUDIT'); s.getRange('A1:E1').setValues([['time', 'user', 'action', 'target', 'detail']]).setFontWeight('bold'); s.setFrozenRows(1); }
+    s.appendRow([new Date(), w ? w.user : '', action, target || '', detail || '']);
+  } catch (e) {}
+}
+function listAudit(t) {
+  return api_(() => {
+    needAdmin_(t);
+    const s = sh_('AUDIT');
+    if (!s || s.getLastRow() < 2) return { rows: [] };
+    const n = Math.min(150, s.getLastRow() - 1), z = tz_();
+    const rows = s.getRange(s.getLastRow() - n + 1, 1, n, 5).getValues().map(r => ({
+      t: r[0] instanceof Date ? Utilities.formatDate(r[0], z, 'yyyy-MM-dd HH:mm') : String(r[0]),
+      u: String(r[1]), a: String(r[2]), x: String(r[3]), d: String(r[4]) })).reverse();
+    return { rows: rows };
+  });
+}
+
+// ---------- โน้ตลับ (ชีต NOTES: id | note (เข้ารหัส) | updated | by) ----------
+// เก็บบันทึกช่วยจำ/รหัสผ่านของแต่ละลิงก์ แยกจากชีต DATA เพื่อไม่ให้ติดไปกับแคชหรือข้อมูลที่ส่งให้ผู้ใช้ทั่วไป
+// เข้ารหัส: HMAC-SHA256 ทำงานเป็นตัวสร้างสตรีมกุญแจแบบ CTR (XOR กับข้อความ) แล้วเซ็นกำกับด้วย HMAC (encrypt-then-MAC) ผูกกับ id ของลิงก์
+// กุญแจหลัก NOTE_KEY สุ่มสร้างเองครั้งแรกที่ใช้งาน เก็บใน Script Properties (Project Settings) ไม่อยู่ในชีต
+// ข้อควรระวัง: ห้ามลบ NOTE_KEY และควรสำรองค่าไว้ที่ปลอดภัย — ถ้าหายจะถอดรหัสโน้ตเดิมไม่ได้
+let NOTE_KEYS_ = null;
+function sb_(x) { x = x & 255; return x > 127 ? x - 256 : x; } // ไบต์แบบมีเครื่องหมาย (รูปแบบที่ Apps Script ใช้)
+function strBytes_(s) { return Utilities.newBlob(String(s)).getBytes(); }
+function noteKeys_() { // เรียกนอก withLock_ เสมอ (ตอนสร้างกุญแจครั้งแรกจะล็อกเอง)
+  if (NOTE_KEYS_) return NOTE_KEYS_;
+  const props = PropertiesService.getScriptProperties();
+  let master = props.getProperty('NOTE_KEY');
+  if (!master) {
+    withLock_(() => {
+      master = props.getProperty('NOTE_KEY');
+      if (!master) {
+        master = [1, 2, 3, 4].map(() => Utilities.getUuid().replace(/-/g, '')).join('');
+        props.setProperty('NOTE_KEY', master);
+      }
+    });
+  }
+  NOTE_KEYS_ = {
+    enc: Utilities.computeHmacSha256Signature('portal-note-enc', master),
+    mac: Utilities.computeHmacSha256Signature('portal-note-mac', master)
+  };
+  return NOTE_KEYS_;
+}
+function noteNonce_() { // 16 ไบต์สุ่มต่อโน้ตต่อการบันทึกแต่ละครั้ง
+  const h = Utilities.getUuid().replace(/-/g, ''), b = [];
+  for (let i = 0; i < 32; i += 2) b.push(sb_(parseInt(h.substr(i, 2), 16)));
+  return b;
+}
+function noteCtr_(encKey, nonce, data) { // XOR ข้อมูลกับสตรีมกุญแจ (เข้ารหัสและถอดรหัสใช้ฟังก์ชันเดียวกัน)
+  const out = new Array(data.length);
+  for (let off = 0, ctr = 0; off < data.length; off += 32, ctr++) {
+    const ks = Utilities.computeHmacSha256Signature(nonce.concat([sb_(ctr >>> 24), sb_(ctr >>> 16), sb_(ctr >>> 8), sb_(ctr)]), encKey);
+    for (let j = 0; j < 32 && off + j < data.length; j++) out[off + j] = sb_(data[off + j] ^ ks[j]);
+  }
+  return out;
+}
+function noteTag_(macKey, id, body) { return Utilities.computeHmacSha256Signature(strBytes_(id).concat([0], body), macKey); }
+function noteEnc_(id, plain) {
+  const k = noteKeys_(), nonce = noteNonce_(), body = nonce.concat(noteCtr_(k.enc, nonce, strBytes_(plain)));
+  return 'n1:' + Utilities.base64Encode(body.concat(noteTag_(k.mac, id, body)));
+}
+function noteDec_(id, stored) {
+  const s = String(stored == null ? '' : stored);
+  if (s.indexOf('n1:') !== 0) throw new Error("รูปแบบโน้ตไม่ถูกต้อง");
+  const all = Utilities.base64Decode(s.slice(3));
+  if (all.length < 48) throw new Error("ข้อมูลโน้ตเสียหาย");
+  const body = all.slice(0, all.length - 32), tag = all.slice(all.length - 32), k = noteKeys_(), want = noteTag_(k.mac, id, body);
+  let diff = 0; for (let i = 0; i < 32; i++) diff |= (tag[i] ^ want[i]);
+  if (diff !== 0) throw new Error("ถอดรหัสโน้ตไม่สำเร็จ (กุญแจ NOTE_KEY ไม่ตรง หรือข้อมูลถูกแก้ไข)");
+  return Utilities.newBlob(noteCtr_(k.enc, body.slice(0, 16), body.slice(16))).getDataAsString('UTF-8');
+}
+
+function notesSheet_() {
+  let s = sh_('NOTES');
   if (!s) {
-    s = ss_().insertSheet('AUDIT');
-    s.getRange('A1:E1').setValues([['time', 'admin', 'action', 'target', 'detail']]).setFontWeight('bold');
-    s.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm:ss');
-    s.setFrozenRows(1);
+    s = ss_().insertSheet('NOTES');
+    s.getRange('A1:D1').setValues([['id', 'note (encrypted)', 'updated', 'by']]).setFontWeight('bold');
+    s.getRange('A:B').setNumberFormat('@'); s.setFrozenRows(1); s.setColumnWidth(1, 150); s.setColumnWidth(2, 360);
+    s.getRange('B1').setNote('โน้ตที่เข้ารหัสแล้ว — แก้ไขหรือลบด้วยมือไม่ได้ผลลัพธ์ที่อ่านได้ ใช้หน้าเว็บ (ผู้ดูแล) แทน');
   }
   return s;
 }
-
-function audit_(actor, action, target, detail) {
-  try { auditSheet_().appendRow([new Date(), t_(actor, 60), t_(action, 80), t_(target, 200), t_(detail, 300)]); } catch (e) {}
+function noteRow_(s, id) {
+  const n = s.getLastRow(); if (n < 2) return -1;
+  const v = s.getRange(2, 1, n - 1, 1).getValues(), k = String(id).trim();
+  for (let i = 0; i < v.length; i++) if (String(v[i][0]).trim() === k) return i + 2;
+  return -1;
+}
+function noteIds_() { // { id: 1 } ของลิงก์ที่มีโน้ต (ไม่ถอดรหัส)
+  const s = sh_('NOTES'), o = {};
+  if (!s || s.getLastRow() < 2) return o;
+  s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(r => { const id = String(r[0]).trim(); if (id && String(r[1]).trim()) o[id] = 1; });
+  return o;
+}
+function noteId_(id) {
+  id = String(id == null ? '' : id).trim();
+  if (!/^[\w.-]{1,40}$/.test(id)) throw new Error("รหัสลิงก์ไม่ถูกต้อง");
+  return id;
+}
+function dropNotes_(ids) { // ลบโน้ตของลิงก์เหล่านี้ (เรียกในหรือนอก withLock_ ก็ได้)
+  const s = sh_('NOTES'); if (!s || s.getLastRow() < 2) return;
+  const set = {}; ids.forEach(i => { set[String(i).trim()] = 1; });
+  const v = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
+  for (let i = v.length - 1; i >= 0; i--) if (set[String(v[i][0]).trim()]) s.deleteRow(i + 2);
+}
+function pruneNotes_() { // ลบโน้ตกำพร้า (ลิงก์ไม่อยู่ทั้งใน DATA และ TRASH แล้ว)
+  const s = sh_('NOTES'); if (!s || s.getLastRow() < 2) return;
+  const live = {};
+  [sh_('DATA'), trashGet_()].forEach(sheet => {
+    if (sheet && sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().forEach(r => { live[String(r[0]).trim()] = 1; });
+  });
+  const v = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
+  for (let i = v.length - 1; i >= 0; i--) if (!live[String(v[i][0]).trim()]) s.deleteRow(i + 2);
 }
 
-function getAudit(u, p) {
-  try {
-    auth_(u, p);
-    const s = sh_('AUDIT');
-    if (!s || s.getLastRow() < 2) return { rows: [] };
-    const take = Math.min(s.getLastRow() - 1, 300), v = s.getRange(s.getLastRow() - take + 1, 1, take, 5).getValues();
-    return { rows: v.reverse().map(r => ({
-      at: r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm') : String(r[0]),
-      actor: String(r[1]), action: String(r[2]), target: String(r[3]), detail: String(r[4]) })) };
-  } catch (e) { return { error: e.toString() }; }
+function getNote(id, t) {
+  return api_(() => {
+    needAdmin_(t); id = noteId_(id);
+    const d = sh_('DATA'), dr = d ? findRow_(d, id) : -1;
+    if (dr < 0) throw new Error("ไม่พบลิงก์นี้ (อาจถูกลบไปแล้ว)");
+    const s = sh_('NOTES'), r = s ? noteRow_(s, id) : -1;
+    if (r < 0) return { note: '', updated: '' };
+    const row = s.getRange(r, 1, 1, 4).getValues()[0];
+    const note = noteDec_(id, row[1]);
+    audit_(t, 'เปิดดูโน้ตลับ', String(d.getRange(dr, 2).getValue()));
+    return { note: note, updated: row[2] instanceof Date ? Utilities.formatDate(row[2], tz_(), 'yyyy-MM-dd HH:mm') : String(row[2]) };
+  });
+}
+function saveNote(id, text, t) {
+  return api_(() => {
+    const w = needAdmin_(t); id = noteId_(id);
+    const plain = String(text == null ? '' : text).replace(/\r\n/g, '\n');
+    if (Array.from(plain).length > NOTE_MAX) throw new Error("โน้ตยาวเกิน " + NOTE_MAX + " ตัวอักษร");
+    noteKeys_(); // สร้าง/โหลดกุญแจก่อนเข้า lock
+    const has = plain.trim() !== '';
+    let title = '';
+    withLock_(() => {
+      const d = sh_('DATA'), dr = d ? findRow_(d, id) : -1;
+      if (dr < 0) throw new Error("ไม่พบลิงก์นี้ (อาจถูกลบไปแล้ว)");
+      title = String(d.getRange(dr, 2).getValue());
+      const s = notesSheet_(), r = noteRow_(s, id);
+      if (!has) { if (r > 0) s.deleteRow(r); return; }
+      const row = [id, noteEnc_(id, plain), new Date(), w.user];
+      if (r > 0) s.getRange(r, 1, 1, 4).setValues([row]); else s.appendRow(row);
+    });
+    audit_(t, has ? 'บันทึกโน้ตลับ' : 'ลบโน้ตลับ', title);
+    return { ok: true, has: has };
+  });
 }
 
-function clean_(f) {
-  f = f || {};
-  const title = t_(f.title, 200), link = String(f.link || '').trim();
-  if (!title) throw new Error("กรุณาใส่ชื่อระบบ");
-  if (!/^https?:\/\/\S+$/i.test(link)) throw new Error("ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https:// และห้ามมีช่องว่าง");
-  return {
-    title: title, desc: t_(f.desc, 500), link: link, category: t_(f.category, 100),
-    status: ['ok', 'maintenance', 'down'].indexOf(f.status) > -1 ? f.status : '',
-    tag: ['new', 'updated'].indexOf(f.tag) > -1 ? f.tag : '',
-    start: normDate_(f.start), end: normDate_(f.end),
-    access: String(f.access || '').split(',').map(x => x.trim()).filter(Boolean).join(',').slice(0, 200)
-  };
+// ---------- ข้อมูลลิงก์ (ชีต DATA) ----------
+function ensureHeaders_(s) {
+  const cur = s.getRange(1, 1, 1, COLS).getValues()[0];
+  let changed = false;
+  DATA_HEADERS.forEach((h, i) => { if (cur[i] === '' || cur[i] == null) { s.getRange(1, i + 1).setValue(h).setFontWeight('bold'); changed = true; } });
+  if (changed) { s.getRange('A:A').setNumberFormat('@'); s.getRange('I:J').setNumberFormat('@'); s.getRange('P:P').setNumberFormat('@'); }
 }
 
-function rowOf_(id, c) {
-  return [id, c.title, c.desc, c.link, c.category, c.status, c.tag, 'TRUE', c.start, c.end, c.access];
+// แถวที่มีป้าย (ใหม่/อัปเดต) แต่ยังไม่มีวันที่ตั้งป้าย: ใช้วันที่จาก id (ถ้าเป็นเวลาสร้าง) ไม่งั้นใช้วันนี้
+function ensureTagDates_(s) {
+  const n = s.getLastRow();
+  if (n < 2) return;
+  const ids = s.getRange(2, 1, n - 1, 1).getValues(), tg = s.getRange(2, 7, n - 1, 1).getValues(), at = s.getRange(2, 16, n - 1, 1).getValues();
+  let ch = false;
+  for (let i = 0; i < n - 1; i++) {
+    if (String(tg[i][0]).trim() && !ymd_(at[i][0])) {
+      const ms = Number(ids[i][0]);
+      at[i][0] = (ms > 1e12 && ms < 3e12) ? Utilities.formatDate(new Date(ms), tz_(), 'yyyy-MM-dd') : today_();
+      ch = true;
+    }
+  }
+  if (ch) { const c = s.getRange(2, 16, n - 1, 1); c.setNumberFormat('@'); c.setValues(at); }
+}
+
+function daysSince_(d) {
+  const a = Date.parse(d + 'T00:00:00Z'), b = Date.parse(today_() + 'T00:00:00Z');
+  return isNaN(a) ? 0 : Math.floor((b - a) / 86400000);
+}
+// ป้ายหมดอายุเองหลัง nd วัน (0 = ไม่หมดอายุ): คืนรายการที่ล้างป้ายแล้ว / ผู้ดูแลเห็นจำนวนวันที่เหลือ (tagLeft) และธง tagExpired
+function applyTagExpiry_(items, nd, admin) {
+  return items.map(it => {
+    if (!it.tag) return it;
+    const o = Object.assign({}, it), at = ymd_(it.tag_at);
+    if (nd > 0 && at) {
+      const left = nd - daysSince_(at);
+      if (left <= 0) { o.tag = ''; o.tagExpired = '1'; } else if (admin) o.tagLeft = left;
+    }
+    return o;
+  });
+}
+
+// แถวที่พิมพ์เพิ่มเองในชีตแต่ยังไม่มี id จะได้ id อัตโนมัติ (ไม่งั้นระบบจะมองไม่เห็นแถวนั้น)
+function ensureIds_(s) {
+  const n = s.getLastRow();
+  if (n < 2 || s.getRange("A1").getValue().toString().trim().toLowerCase() !== 'id') return;
+  const v = s.getRange(2, 1, n - 1, 2).getValues(), t = new Date().getTime();
+  let changed = false;
+  v.forEach((r, i) => { if (!r[0] && r[1]) { r[0] = String(t + i); changed = true; } });
+  if (changed) {
+    const c = s.getRange(2, 1, n - 1, 1);
+    c.setNumberFormat("@"); c.setValues(v.map(r => [r[0]]));
+  }
+}
+
+function isLive_(it) {
+  if (String(it.active).toUpperCase() === 'FALSE') return false;
+  const now = new Date(), s = it.start ? new Date(it.start) : null, e = it.end ? new Date(it.end) : null;
+  if (s && !isNaN(s) && now < s) return false;
+  if (e && !isNaN(e) && now > new Date(e.getTime() + 86400000)) return false;
+  return true;
+}
+
+// อ่านลิงก์ทั้งหมด (ผ่านแคช 5 นาที — ล้างทันทีเมื่อมีการแก้ไข)
+function loadItems_() {
+  const hit = cacheGetBig_('data');
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const sheet = sh_('DATA');
+  if (!sheet) throw new Error("ไม่พบชีต 'DATA'");
+  ensureHeaders_(sheet); ensureIds_(sheet); ensureTagDates_(sheet);
+  const data = sheet.getDataRange().getDisplayValues();
+  const h = data[0].map(x => x.toString().trim().toLowerCase());
+  const items = data.slice(1).filter(r => r[0]).map(r => { const o = {}; h.forEach((k, i) => { if (k) o[k] = r[i]; }); return o; });
+  cachePutBig_('data', JSON.stringify(items), CACHE_TTL);
+  return items;
+}
+
+function getData(t) {
+  return api_(() => {
+    const who = who_(t), admin = !!(who && who.admin);
+    let items = applyTagExpiry_(loadItems_(), readSettings_().newDays, admin);
+    if (admin) { // ผู้ดูแลเห็นเพียงว่าลิงก์ไหนมีโน้ต (hasNote) ไม่ได้รับเนื้อหา
+      const nid = noteIds_();
+      items = items.map(it => nid[String(it.id)] ? Object.assign({}, it, { hasNote: '1' }) : it);
+    } else {
+      items = items.filter(it => isLive_(it) && canSee_(it, who)).map(it => { const o = Object.assign({}, it); delete o.access; delete o.fails; delete o.tag_at; delete o.tagExpired; return o; });
+    }
+    return { items: items, version: APP_VERSION, footer: getFooter_(), session: !!who, groups: admin ? allGroups_() : undefined };
+  });
 }
 
 function findRow_(s, id) {
   const n = s.getLastRow();
   if (n < 2) return -1;
-  const ids = s.getRange(1, 1, n, 1).getValues(), want = String(id).trim();
-  for (let i = 1; i < n; i++) if (String(ids[i][0]).trim() === want) return i + 1;
+  const ids = s.getRange(1, 1, n, 1).getValues();
+  for (let i = 1; i < ids.length; i++) if (ids[i][0].toString().trim() === id.toString().trim()) return i + 1;
   return -1;
 }
 
-function saveFooter(text, u, p) {
-  return write_(u, p, ctx => {
-    const v = t_(text, 80) || DEFAULT_FOOTER;
-    sh_('custom').getRange("E2").setValue(v);
-    ctx.action = 'แก้ข้อความท้ายหน้า'; ctx.detail = v;
+function cleanForm_(f) {
+  f = f || {};
+  const title = clip_(f.title, 120);
+  if (!title) throw new Error("กรุณาระบุชื่อระบบ");
+  const link = String(f.link || '').trim();
+  if (!/^https?:\/\/\S+$/i.test(link) || link.length > 1500) throw new Error("ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://");
+  return { title: title, desc: clip_(f.desc, 300), link: link, category: clip_(f.category, 60),
+           status: ['ok', 'maintenance', 'down'].indexOf(f.status) > -1 ? f.status : '',
+           tag: ['new', 'updated'].indexOf(f.tag) > -1 ? f.tag : '',
+           start: ymd_(f.start), end: ymd_(f.end), access: clip_(f.access, 200), icon: clip_(f.icon, 6),
+           color: /^#[0-9a-fA-F]{6}$/.test(String(f.color || '')) ? String(f.color).toLowerCase() : '' };
+}
+function rowOf_(id, f) {
+  return [id, f.title, f.desc, f.link, f.category, f.status, f.tag, 'TRUE', f.start, f.end, f.access, '', '', f.icon, f.color, f.tagAt || ''];
+}
+
+function saveData(f, t) {
+  return api_(() => {
+    needAdmin_(t);
+    const c = cleanForm_(f);
+    c.tagAt = c.tag ? today_() : '';
+    withLock_(() => { const s = sh_('DATA'); ensureHeaders_(s); s.appendRow(rowOf_(String(new Date().getTime()), c)); });
+    bust_(); audit_(t, 'เพิ่มลิงก์', c.title);
+    return getData(t);
   });
 }
 
-function saveData(f, u, p) {
-  return write_(u, p, ctx => {
-    const c = clean_(f), s = sh_('DATA'), r = s.getLastRow() + 1, id = newId_();
-    s.getRange(r, 1).setNumberFormat('@');
-    s.getRange(r, 9, 1, 2).setNumberFormat('@'); // ให้วันที่คงเป็นข้อความ ไม่ถูกแปลงเป็นวันที่ตามภาษาของชีต
-    s.getRange(r, 1, 1, 11).setValues([rowOf_(id, c)]);
-    ctx.action = 'เพิ่มลิงก์'; ctx.target = c.title; ctx.detail = [c.category, c.link].filter(Boolean).join(' | ');
+function updateData(id, f, t) {
+  return api_(() => {
+    needAdmin_(t);
+    const c = cleanForm_(f);
+    withLock_(() => {
+      const s = sh_('DATA'); ensureHeaders_(s);
+      const r = findRow_(s, id);
+      if (r < 0) throw new Error("ไม่พบรายการนี้ในชีต DATA (อาจถูกลบหรือแก้ไขไปแล้ว)");
+      const v = rowOf_(id, c), oldLink = String(s.getRange(r, 4).getValue());
+      s.getRange(r, 1, 1, 7).setValues([v.slice(0, 7)]);   // คงค่าเปิด/ปิด (คอลัมน์ H) ไว้ตามเดิม
+      s.getRange(r, 9, 1, 3).setValues([v.slice(8, 11)]);  // start, end, access
+      s.getRange(r, 14).setValue(v[13]);                   // icon
+      s.getRange(r, 15).setValue(v[14]);                   // color (สีกรอบ)
+      // วันที่ตั้งป้าย: เริ่มนับใหม่เมื่อเปลี่ยนป้าย หรือเลือกป้ายซ้ำหลังหมดอายุ; ล้างป้าย = ล้างวันที่
+      const oldTag = String(s.getRange(r, 7).getValue()).trim(), oldAt = ymd_(s.getRange(r, 16).getValue()), nd = readSettings_().newDays;
+      const expired = nd > 0 && oldAt && daysSince_(oldAt) >= nd;
+      const newAt = !c.tag ? '' : ((c.tag !== oldTag || expired || !oldAt) ? today_() : oldAt);
+      const pc = s.getRange(r, 16); pc.setNumberFormat('@'); pc.setValue(newAt);
+      if (oldLink !== c.link) s.getRange(r, 12, 1, 2).setValues([['', '']]); // เปลี่ยนลิงก์ → ล้างผลตรวจเดิม
+    });
+    bust_(); audit_(t, 'แก้ไขลิงก์', c.title);
+    return getData(t);
   });
 }
 
-function updateData(id, f, u, p) {
-  return write_(u, p, ctx => {
-    const c = clean_(f), s = sh_('DATA'), r = findRow_(s, id);
-    if (r < 0) throw new Error(MSG_NOTFOUND);
-    const old = s.getRange(r, 1, 1, 11).getValues()[0];
-    const v = rowOf_(String(id).trim(), c); // คงค่าเปิด/ปิด (คอลัมน์ H) ไว้ตามเดิม
-    s.getRange(r, 1, 1, 7).setValues([v.slice(0, 7)]);
-    s.getRange(r, 9, 1, 2).setNumberFormat('@');
-    s.getRange(r, 9, 1, 3).setValues([v.slice(8, 11)]);
-    const names = { 1: 'ชื่อ', 2: 'รายละเอียด', 3: 'ลิงก์', 4: 'หมวด', 5: 'สถานะ', 6: 'ป้าย', 8: 'เริ่ม', 9: 'สิ้นสุด', 10: 'สิทธิ์' };
-    const diff = Object.keys(names).filter(k => cell_(k === '8' ? 'start' : k === '9' ? 'end' : '', old[k]) !== String(v[k])).map(k => names[k]);
-    ctx.action = 'แก้ไขลิงก์'; ctx.target = c.title; ctx.detail = diff.length ? 'เปลี่ยน: ' + diff.join(', ') + (diff.indexOf('ลิงก์') > -1 ? ' | เดิม ' + old[3] : '') : 'ไม่มีการเปลี่ยนแปลง';
+function setActive(id, active, t) {
+  return api_(() => {
+    needAdmin_(t); let title = '';
+    withLock_(() => {
+      const s = sh_('DATA'), r = findRow_(s, id);
+      if (r > 0) { title = String(s.getRange(r, 2).getValue()); s.getRange(r, 8).setValue(active ? 'TRUE' : 'FALSE'); }
+    });
+    bust_(); audit_(t, active ? 'เปิดลิงก์' : 'ซ่อนลิงก์', title);
+    return getData(t);
   });
 }
 
-function setActive(id, active, u, p) {
-  return write_(u, p, ctx => {
-    const s = sh_('DATA'), r = findRow_(s, id);
-    if (r < 0) throw new Error(MSG_NOTFOUND);
-    s.getRange(r, 8).setValue(active ? 'TRUE' : 'FALSE');
-    ctx.action = active ? 'เปิดลิงก์' : 'ซ่อนลิงก์'; ctx.target = String(s.getRange(r, 2).getValue());
+// ลบ = ย้ายไปชีต TRASH (กู้คืนได้ภายใน 30 วัน) — โน้ตลับของลิงก์ยังเก็บไว้ จะกลับมาพร้อมตอนกู้คืน
+// เปิดชีต TRASH (ถ้ามี) และปรับโครงสร้างเก่า (ก่อนมีคอลัมน์ color) ให้เข้ากับโครงสร้างใหม่
+function trashGet_() {
+  const s = ss_().getSheetByName('TRASH');
+  if (!s) return null;
+  const hdr = s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0], at = hdr.indexOf('deleted_at') + 1;
+  if (at > 0 && at < COLS + 1) {
+    s.insertColumnsBefore(at, COLS + 1 - at);
+    for (let k = at; k <= COLS; k++) s.getRange(1, k).setValue(DATA_HEADERS[k - 1]).setFontWeight('bold');
+  }
+  return s;
+}
+function trashSheet_() {
+  let s = trashGet_();
+  if (!s) {
+    s = ss_().insertSheet('TRASH');
+    s.getRange(1, 1, 1, COLS + 2).setValues([DATA_HEADERS.concat(['deleted_at', 'deleted_by'])]).setFontWeight('bold');
+    s.getRange('A:A').setNumberFormat('@'); s.setFrozenRows(1);
+  }
+  return s;
+}
+function trashList_() {
+  const s = trashGet_();
+  if (!s || s.getLastRow() < 2) return [];
+  const z = tz_();
+  return s.getRange(2, 1, s.getLastRow() - 1, COLS + 2).getValues().map(r => ({
+    id: String(r[0]), title: String(r[1]), category: catOf_(r[4]),
+    at: r[COLS] instanceof Date ? Utilities.formatDate(r[COLS], z, 'yyyy-MM-dd HH:mm') : String(r[COLS]), by: String(r[COLS + 1]) })).filter(x => x.id).reverse();
+}
+function deleteData(id, t) {
+  return api_(() => {
+    const w = needAdmin_(t); let title = '';
+    withLock_(() => {
+      const s = sh_('DATA'), r = findRow_(s, id);
+      if (r < 0) return;
+      const row = s.getRange(r, 1, 1, COLS).getValues()[0];
+      title = String(row[1]);
+      trashSheet_().appendRow(row.concat([new Date(), w.user]));
+      s.deleteRow(r);
+    });
+    bust_(); audit_(t, 'ลบลิงก์ (ย้ายไปถังขยะ)', title);
+    return getData(t);
+  });
+}
+function listTrash(t) { return api_(() => { needAdmin_(t); return { items: trashList_() }; }); }
+function restoreData(id, t) {
+  return api_(() => {
+    needAdmin_(t); let title = '';
+    withLock_(() => {
+      const s = trashGet_();
+      if (!s || s.getLastRow() < 2) throw new Error("ไม่พบรายการในถังขยะ");
+      const ids = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
+      let r = -1; for (let i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === String(id).trim()) { r = i + 2; break; }
+      if (r < 0) throw new Error("ไม่พบรายการในถังขยะ");
+      const row = s.getRange(r, 1, 1, COLS).getValues()[0];
+      title = String(row[1]);
+      sh_('DATA').appendRow(row);
+      s.deleteRow(r);
+    });
+    bust_(); audit_(t, 'กู้คืนลิงก์', title);
+    const d = getData(t); d.trash = trashList_(); return d;
+  });
+}
+function purgeData(id, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const s = trashGet_(); if (!s || s.getLastRow() < 2) return;
+      const ids = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === String(id).trim()) { s.deleteRow(i + 2); dropNotes_([id]); break; }
+    });
+    audit_(t, 'ลบถาวร', String(id));
+    return { trash: trashList_() };
+  });
+}
+function emptyTrash(t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const s = trashGet_();
+      if (s && s.getLastRow() > 1) {
+        dropNotes_(s.getRange(2, 1, s.getLastRow() - 1, 1).getValues().map(r => r[0]));
+        s.deleteRows(2, s.getLastRow() - 1);
+      }
+    });
+    audit_(t, 'ล้างถังขยะ', '');
+    return { trash: [] };
   });
 }
 
-function deleteData(id, u, p) {
-  return write_(u, p, ctx => {
-    const s = sh_('DATA'), r = findRow_(s, id);
-    if (r < 0) throw new Error(MSG_NOTFOUND);
-    ctx.action = 'ลบลิงก์'; ctx.target = String(s.getRange(r, 2).getValue()); ctx.detail = String(s.getRange(r, 4).getValue()); // เก็บลิงก์ไว้เผื่อกู้คืน
-    s.deleteRow(r);
+// ย้ายขึ้น/ลงภายในหมวดหมู่เดียวกัน
+function moveData(id, dir, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const s = sh_('DATA'), n = s.getLastRow(), all = s.getRange(1, 1, n, 5).getValues();
+      const r = findRow_(s, id);
+      if (r < 0) throw new Error("ไม่พบรายการนี้ในชีต DATA (อาจถูกลบหรือแก้ไขไปแล้ว)");
+      const cat = catOf_(all[r - 1][4]), step = dir === 'up' ? -1 : 1;
+      let k = r + step;
+      while (k > 1 && k <= n && catOf_(all[k - 1][4]) !== cat) k += step;
+      if (k > 1 && k <= n) { // สลับทั้งแถวกับรายการข้างเคียงในหมวดเดียวกัน
+        const cols = s.getLastColumn(), a = s.getRange(r, 1, 1, cols), b = s.getRange(k, 1, 1, cols);
+        const va = a.getValues(), vb = b.getValues();
+        a.setValues(vb); b.setValues(va);
+      }
+    });
+    bust_();
+    return getData(t);
   });
 }
 
-// ย้ายขึ้น/ลงภายในหมวดหมู่เดียวกัน (สลับทั้งแถวกับรายการข้างเคียงในหมวดเดียวกัน)
-function moveData(id, dir, u, p) {
-  return write_(u, p, ctx => {
-    if (dir !== 'up' && dir !== 'down') throw new Error("ทิศทางไม่ถูกต้อง");
-    const s = sh_('DATA'), n = s.getLastRow(), all = s.getRange(1, 1, n, 5).getValues(), r = findRow_(s, id);
-    if (r < 0) throw new Error(MSG_NOTFOUND);
-    const cat = all[r - 1][4], step = dir === 'up' ? -1 : 1;
-    let t = r + step;
-    while (t > 1 && t <= n && all[t - 1][4] !== cat) t += step;
-    if (t > 1 && t <= n) {
-      const cols = s.getLastColumn(), a = s.getRange(r, 1, 1, cols), b = s.getRange(t, 1, 1, cols);
-      const va = a.getValues(), vb = b.getValues();
-      a.setValues(vb); b.setValues(va);
-      ctx.action = 'จัดลำดับลิงก์'; ctx.target = String(all[r - 1][1]); ctx.detail = dir === 'up' ? 'เลื่อนขึ้น' : 'เลื่อนลง';
-    }
-  });
-}
-
-// ลากวาง: ย้ายแถว id ไปไว้ก่อน/หลังแถว targetId ในหมวดหมู่เดียวกัน (ใช้ moveRows จึงคงรูปแบบเซลล์ไว้ครบ)
-function moveTo(id, targetId, after, u, p) {
-  return write_(u, p, ctx => {
-    const s = sh_('DATA'), r = findRow_(s, id), t = findRow_(s, targetId);
-    if (r < 0 || t < 0) throw new Error(MSG_NOTFOUND);
-    if (r === t) return;
-    const cats = s.getRange(1, 5, s.getLastRow(), 1).getValues();
-    if (String(cats[r - 1][0]) !== String(cats[t - 1][0])) throw new Error("ย้ายได้เฉพาะภายในหมวดหมู่เดียวกัน");
-    const dest = after ? t + 1 : t; // ตำแหน่งปลายทางนับตามแถวก่อนย้าย
-    if (dest !== r && dest !== r + 1) { // dest = r หรือ r+1 คือวางที่เดิม
+// ลากวาง: ย้ายแถว id ไปไว้ก่อน/หลังแถว targetId (ต้องอยู่หมวดเดียวกัน)
+function reorderData(id, targetId, after, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const s = sh_('DATA'), r = findRow_(s, id), g = findRow_(s, targetId);
+      if (r < 0 || g < 0) throw new Error("ไม่พบรายการนี้ในชีต DATA (อาจถูกลบหรือแก้ไขไปแล้ว)");
+      if (r === g) return;
+      if (catOf_(s.getRange(r, 5).getValue()) !== catOf_(s.getRange(g, 5).getValue())) throw new Error("ย้ายได้เฉพาะภายในหมวดหมู่เดียวกัน");
+      const dest = after ? g + 1 : g;
+      if (dest === r || dest === r + 1) return;
       s.moveRows(s.getRange(r, 1, 1, 1), dest);
-      ctx.action = 'จัดลำดับลิงก์'; ctx.target = String(s.getRange(r < dest ? dest - 1 : dest, 2).getValue()); ctx.detail = 'ลากวาง';
-    }
+    });
+    bust_();
+    return getData(t);
+  });
+}
+
+// ---------- หมวดหมู่ ----------
+function renameCategory(oldName, newName, t) {
+  return api_(() => {
+    needAdmin_(t);
+    const nn = clip_(newName, 60);
+    if (!nn) throw new Error("กรุณาระบุชื่อหมวดหมู่");
+    withLock_(() => {
+      const s = sh_('DATA'), n = s.getLastRow();
+      if (n < 2) return;
+      const rng = s.getRange(2, 5, n - 1, 1), v = rng.getValues();
+      let c = 0; v.forEach(r => { if (catOf_(r[0]) === oldName) { r[0] = nn; c++; } });
+      if (c) rng.setValues(v);
+    });
+    bust_(); audit_(t, 'เปลี่ยนชื่อหมวดหมู่', oldName, '→ ' + nn);
+    return getData(t);
+  });
+}
+function moveCategory(name, dir, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const s = sh_('DATA'), n = s.getLastRow();
+      if (n < 3) return;
+      const rng = s.getRange(2, 1, n - 1, s.getLastColumn()), rows = rng.getValues();
+      const order = []; rows.forEach(r => { const c = catOf_(r[4]); if (order.indexOf(c) < 0) order.push(c); });
+      const i = order.indexOf(name);
+      if (i < 0) throw new Error("ไม่พบหมวดหมู่นี้");
+      const j = dir === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= order.length) return;
+      const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+      const rank = {}; order.forEach((c, k) => { rank[c] = k; });
+      rng.setValues(rows.map((r, k) => ({ r: r, k: k })).sort((a, b) => rank[catOf_(a.r[4])] - rank[catOf_(b.r[4])] || a.k - b.k).map(x => x.r));
+    });
+    bust_(); audit_(t, 'ย้ายหมวดหมู่', name, dir === 'up' ? 'ขึ้น' : 'ลง');
+    return getData(t);
+  });
+}
+
+// ---------- จัดการผู้ใช้ (ชีต USERS) ----------
+function usersOut_() { return readUsers_().map(u => ({ user: u.user, name: u.name, groups: u.groups, active: u.active, links: u.links })); }
+function listUsers(t) { return api_(() => { needAdmin_(t); return { users: usersOut_(), groups: allGroups_() }; }); }
+
+// เพิ่มผู้ใช้ใหม่ (f.orig ว่าง) หรือแก้ไขผู้ใช้เดิม (f.orig = ชื่อผู้ใช้เดิม; รหัสผ่านเว้นว่าง = ไม่เปลี่ยน)
+function saveUser(f, t) {
+  return api_(() => {
+    needAdmin_(t); f = f || {};
+    const orig = String(f.orig || '').trim(), isNew = !orig;
+    const user = isNew ? String(f.user || '').trim() : orig;
+    if (!/^[A-Za-z0-9_.@-]{3,32}$/.test(user)) throw new Error("ชื่อผู้ใช้ต้องเป็นอังกฤษ/ตัวเลข/ . _ - @ ความยาว 3–32 ตัว");
+    const name = clip_(f.name, 60) || user, pw = String(f.password || '');
+    const groups = Array.from(new Set(String(f.groups || '').split(',').map(g => clip_(g, 30)).filter(Boolean))).slice(0, 20);
+    // สิทธิ์เปิดลิงก์รายคน: เก็บเฉพาะ id ที่มีอยู่จริงในชีต DATA
+    const hasLinks = Object.prototype.hasOwnProperty.call(f, 'links');
+    const valid = {}; loadItems_().forEach(i => { valid[String(i.id)] = 1; });
+    const links = Array.from(new Set((Array.isArray(f.links) ? f.links : String(f.links || '').split(',')).map(x => String(x).trim()).filter(x => valid[x]))).slice(0, 300);
+    if (isNew || pw) { if (pw.length < 6 || pw.length > 64) throw new Error("รหัสผ่านต้องยาว 6–64 ตัวอักษร"); }
+    withLock_(() => {
+      const s = usersSheet_(), k = user.toLowerCase();
+      if (isNew) {
+        if (readUsers_().some(u => u.user.toLowerCase() === k) || adminRows_().some(a => a.user.toLowerCase() === k))
+          throw new Error("ชื่อผู้ใช้นี้ถูกใช้แล้ว");
+        s.getRange('F:F').setNumberFormat('@');
+        s.appendRow([user, hashPw_(pw), groups.join(','), name, 'TRUE', links.join(',')]);
+      } else {
+        const u = readUsers_().filter(x => x.user.toLowerCase() === k)[0];
+        if (!u) throw new Error("ไม่พบผู้ใช้นี้");
+        s.getRange(u.row, 3).setValue(groups.join(','));
+        s.getRange(u.row, 4).setValue(name);
+        if (hasLinks) { const lc = s.getRange(u.row, 6); lc.setNumberFormat('@'); lc.setValue(links.join(',')); }
+        if (pw) s.getRange(u.row, 2).setNumberFormat('@').setValue(hashPw_(pw));
+      }
+    });
+    audit_(t, isNew ? 'เพิ่มผู้ใช้' : (pw ? 'แก้ไขผู้ใช้ + ตั้งรหัสใหม่' : 'แก้ไขผู้ใช้'), user, 'กลุ่ม: ' + groups.join(',') + ' · ลิงก์รายคน: ' + (hasLinks ? links.length : '-'));
+    return { users: usersOut_(), groups: allGroups_() };
+  });
+}
+function setUserActive(user, active, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const u = userRow_(user);
+      if (!u) throw new Error("ไม่พบผู้ใช้นี้");
+      usersSheet_().getRange(u.row, 5).setValue(active ? 'TRUE' : 'FALSE');
+    });
+    audit_(t, active ? 'เปิดใช้งานผู้ใช้' : 'ระงับผู้ใช้', String(user));
+    return { users: usersOut_(), groups: allGroups_() };
+  });
+}
+function deleteUser(user, t) {
+  return api_(() => {
+    needAdmin_(t);
+    withLock_(() => {
+      const u = userRow_(user);
+      if (!u) throw new Error("ไม่พบผู้ใช้นี้");
+      usersSheet_().deleteRow(u.row);
+    });
+    audit_(t, 'ลบผู้ใช้', String(user));
+    return { users: usersOut_(), groups: allGroups_() };
   });
 }
 
 // ---------- สถิติ: ชีต LOG (เวลา | id | ชื่อ | ผู้ใช้) ----------
-function logClick(id, title, u, p) {
-  try {
-    id = String(id == null ? '' : id).slice(0, 40);
-    let name = '';
-    if (id !== '_view') { // บันทึกเฉพาะ id ที่มีอยู่จริง และใช้ชื่อจากชีต ไม่เชื่อค่าที่หน้าเว็บส่งมา
-      const it = allItems_(false).filter(x => x.id === id)[0];
-      if (!it) return;
-      name = it.title;
-    }
-    const s = sh_('LOG') || ss_().insertSheet('LOG');
-    const who = whoami_(u, p);
-    s.appendRow([new Date(), id, name, who ? who.user : '']);
-  } catch (e) {}
+function logClick(id, title, t) {
+  id = String(id == null ? '' : id);
+  if (!/^(_view|\d{6,20})$/.test(id)) return;
+  const w = who_(t);
+  const s = sh_('LOG') || ss_().insertSheet('LOG');
+  s.appendRow([new Date(), id, clip_(title, 120), w ? w.user : '']);
 }
 
-function getStats(u, p) {
-  try {
-    auth_(u, p);
-    const s = sh_('LOG'); const out = { views: 0, clicks: {} };
-    if (s && s.getLastRow() > 0) {
-      s.getRange(1, 2, s.getLastRow(), 1).getValues().forEach(r => {
-        const k = r[0].toString();
-        if (k === '_view') out.views++; else if (k) out.clicks[k] = (out.clicks[k] || 0) + 1;
-      });
-    }
-    return out;
-  } catch (e) { return { views: 0, clicks: {} }; }
-}
-
-// ล้างแถวเก่า: LOG เก็บ 180 วัน, DEVICES เก็บ 90 วัน, AUDIT เก็บ 365 วัน (รันเองจากเมนู Portal หรือตั้งเวลารายสัปดาห์ในหน้า Triggers)
-function cleanupOldRows() {
-  const l = LockService.getScriptLock(); l.waitLock(30000);
-  try {
-    const day = 86400000, now = new Date().getTime();
-    // [ชีต, แถวแรกของข้อมูล, จำนวนคอลัมน์, เก็บกี่วัน, คอลัมน์ที่เป็นวันเวลา]
-    [['LOG', 1, 4, 180, 0], ['DEVICES', 2, 3, 90, 2], ['AUDIT', 2, 5, 365, 0]].forEach(spec => {
-      const s = sh_(spec[0]), first = spec[1], width = spec[2], keepDays = spec[3];
-      if (!s || s.getLastRow() < first) return;
-      const count = s.getLastRow() - first + 1, v = s.getRange(first, 1, count, width).getValues();
-      const dateCol = spec[4];
-      const keep = v.filter(r => !(r[dateCol] instanceof Date) || now - r[dateCol].getTime() <= keepDays * day);
-      if (keep.length === v.length) return;
-      s.getRange(first, 1, count, width).clearContent();
-      if (keep.length) s.getRange(first, 1, keep.length, width).setValues(keep);
+function computeStats_() {
+  const z = tz_(), now = new Date(), dayKey = d => Utilities.formatDate(d, z, 'yyyy-MM-dd');
+  const days = [], dv = {};
+  for (let i = 13; i >= 0; i--) { const k = dayKey(new Date(now.getTime() - i * 86400000)); days.push(k); dv[k] = 0; }
+  const cut14 = now.getTime() - 15 * 86400000, cut30 = now.getTime() - 30 * 86400000;
+  const clicks = {}, c30 = {}; let views = 0;
+  const s = sh_('LOG');
+  if (s && s.getLastRow() > 0) {
+    s.getRange(1, 1, s.getLastRow(), 2).getValues().forEach(r => {
+      const id = String(r[1]); if (!id) return;
+      const d = r[0] instanceof Date ? r[0] : new Date(r[0]), ms = d.getTime();
+      if (id === '_view') { views++; if (!isNaN(ms) && ms >= cut14) { const k = dayKey(d); if (k in dv) dv[k]++; } }
+      else { clicks[id] = (clicks[id] || 0) + 1; if (!isNaN(ms) && ms >= cut30) c30[id] = (c30[id] || 0) + 1; }
     });
-  } finally { l.releaseLock(); }
+  }
+  const items = loadItems_(), title = {};
+  items.forEach(i => { title[i.id] = i.title; });
+  const top = Object.keys(c30).filter(id => title[id]).sort((a, b) => c30[b] - c30[a]).slice(0, 5).map(id => ({ id: id, title: title[id], n: c30[id] }));
+  const unused = items.filter(i => isLive_(i) && !c30[i.id]).map(i => ({ id: i.id, title: i.title })).slice(0, 30);
+  const dayRows = days.map(k => ({ d: k, v: dv[k] }));
+  return { views: views, clicks: clicks, days: dayRows, today: dv[days[13]], week: dayRows.slice(7).reduce((a, x) => a + x.v, 0), top: top, unused: unused };
+}
+function getStats(t) {
+  return api_(() => {
+    needAdmin_(t);
+    const hit = cache_().get('stats');
+    if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+    const out = computeStats_();
+    try { cache_().put('stats', JSON.stringify(out), CACHE_TTL); } catch (e) {}
+    return out;
+  });
 }
 
-// ---------- จำค่าที่ผู้ใช้เลือก (ดาว / ใช้ล่าสุด / หมวด) แยกตามเครื่อง ----------
-// ชีต DEVICES: device | prefs (JSON) | updated  ใช้รหัสเครื่องสุ่มที่หน้าเว็บสร้างให้
+// ---------- ตรวจสถานะลิงก์อัตโนมัติ (คอลัมน์ health / fails) ----------
+// ถือว่า "เปิดไม่ได้" เมื่อ 404 / 410 / 5xx / เชื่อมต่อไม่ได้ ติดกัน 2 รอบ — ส่วน 401/403/หน้าล็อกอิน (เช่น SharePoint) ไม่นับว่าเสีย
+function checkLinksCore_() {
+  const s = sh_('DATA');
+  if (!s || s.getLastRow() < 2) return { checked: 0, down: 0 };
+  ensureHeaders_(s);
+  const snap = s.getRange(2, 1, s.getLastRow() - 1, 8).getValues()
+    .map(r => ({ id: String(r[0]), link: String(r[3]).trim(), on: String(r[7]).toUpperCase() !== 'FALSE' }))
+    .filter(x => x.id && x.on && /^https?:\/\//i.test(x.link));
+  const opt = u => ({ url: u, method: 'get', muteHttpExceptions: true, followRedirects: true });
+  let resp = null;
+  try { resp = UrlFetchApp.fetchAll(snap.map(x => opt(x.link))); } catch (e) { resp = null; }
+  const bad = {};
+  snap.forEach((x, i) => {
+    let code = -1;
+    try { code = (resp ? resp[i] : UrlFetchApp.fetch(x.link, opt(x.link))).getResponseCode(); } catch (e) { code = -1; }
+    bad[x.id] = code === -1 || code === 404 || code === 410 || code >= 500;
+  });
+  withLock_(() => {
+    const n = s.getLastRow() - 1; if (n < 1) return;
+    const ids = s.getRange(2, 1, n, 1).getValues(), hf = s.getRange(2, 12, n, 2).getValues();
+    for (let i = 0; i < n; i++) {
+      const id = String(ids[i][0]);
+      if (!(id in bad)) continue;
+      const fails = bad[id] ? (Number(hf[i][1]) || 0) + 1 : 0;
+      hf[i] = [fails >= 2 ? 'down' : (bad[id] ? hf[i][0] : 'ok'), fails];
+    }
+    s.getRange(2, 12, n, 2).setValues(hf);
+  });
+  bust_();
+  return { checked: snap.length, down: Object.keys(bad).filter(k => bad[k]).length };
+}
+function checkLinks() { try { checkLinksCore_(); } catch (e) { console.log(e.toString()); } } // ตั้ง trigger รายชั่วโมง (เมนู Portal > ติดตั้งงานอัตโนมัติ)
+function checkLinksNow(t) {
+  return api_(() => {
+    needAdmin_(t);
+    const r = checkLinksCore_(), d = getData(t);
+    d.note = 'ตรวจ ' + r.checked + ' ลิงก์ — พบปัญหา ' + r.down + ' ลิงก์' + (r.down ? ' (จะขึ้นสถานะ "ใช้งานไม่ได้" เมื่อพบซ้ำ 2 รอบ)' : '');
+    return d;
+  });
+}
+
+// ---------- งานประจำวัน: ล้างข้อมูลเก่า (trigger รายวัน) ----------
+function pruneLeading_(s, col, startRow, days) {
+  if (!s || s.getLastRow() < startRow) return;
+  const cutoff = Date.now() - days * 86400000, n = s.getLastRow() - startRow + 1;
+  const v = s.getRange(startRow, col, n, 1).getValues();
+  let k = 0;
+  while (k < v.length && v[k][0] instanceof Date && v[k][0].getTime() < cutoff) k++;
+  if (k >= s.getMaxRows() - startRow + 1) k = Math.max(0, k - 1);
+  if (k > 0) s.deleteRows(startRow, k);
+}
+function maintenance() {
+  try {
+    withLock_(() => {
+      pruneLeading_(sh_('LOG'), 1, 1, LOG_DAYS);
+      pruneLeading_(sh_('AUDIT'), 1, 2, LOG_DAYS);
+      pruneLeading_(trashGet_(), COLS + 1, 2, TRASH_DAYS);
+      pruneNotes_(); // ลบโน้ตของลิงก์ที่ถูกลบถาวรไปแล้ว
+    });
+    bust_();
+  } catch (e) { console.log(e.toString()); }
+}
+
+// ---------- จำค่าที่ผู้ใช้เลือก (ดาว / ใช้ล่าสุด / หมวดที่เปิดอยู่) แยกตามเครื่อง ----------
+// เก็บในชีต DEVICES: device | prefs (JSON) | updated  โดยใช้รหัสเครื่องสุ่มที่หน้าเว็บสร้างให้
 function validDevice_(d) { return /^[a-f0-9]{24}$/.test(String(d)); }
 
 function prefSheet_() {
@@ -528,14 +1046,12 @@ function prefSheet_() {
   }
   return s;
 }
-
 function findDevice_(s, d) {
   const n = s.getLastRow();
   if (n < 2) return -1;
   const f = s.getRange(2, 1, n - 1, 1).createTextFinder(d).matchEntireCell(true).findNext();
   return f ? f.getRow() : -1;
 }
-
 function getPrefs(d) {
   try {
     if (!validDevice_(d)) return {};
@@ -543,238 +1059,16 @@ function getPrefs(d) {
     return r > 0 ? JSON.parse(s.getRange(r, 2).getValue() || '{}') : {};
   } catch (e) { return {}; }
 }
-
 function savePrefs(d, p) {
   try {
     if (!validDevice_(d) || !p) return false;
     const clean = {
-      pins: (p.pins || []).slice(0, 100).map(x => String(x).slice(0, 40)),
-      recent: (p.recent || []).slice(0, 5).map(x => String(x).slice(0, 40)),
+      pins: (p.pins || []).slice(0, 100).map(String),
+      recent: (p.recent || []).slice(0, 5).map(String),
       cat: String(p.cat || '').slice(0, 100)
     };
     const s = prefSheet_(), r = findDevice_(s, d), row = [d, JSON.stringify(clean), new Date()];
-    if (r > 0) s.getRange(r, 1, 1, 3).setValues([row]);
-    else if (s.getLastRow() < 20000) s.appendRow(row); // กันคนนอกสร้างแถวไม่จำกัด
-    else return false;
+    if (r > 0) s.getRange(r, 1, 1, 3).setValues([row]); else s.appendRow(row);
     return true;
   } catch (e) { return false; }
-}
-
-// ---------- ตั้งค่าพื้นหลัง (ผู้ดูแล) ----------
-function driveId_(v) {
-  const m = String(v || '').match(/[A-Za-z0-9_-]{25,}/); // รหัสไฟล์ Drive คือข้อความยาวที่สุดในลิงก์
-  return m ? m[0] : '';
-}
-
-function saveSettings(f, u, p) {
-  return write_(u, p, ctx => {
-    const c = sh_('custom');
-    if (c.getRange('F1').getValue() === '') c.getRange('F1:G1').setValues([['bg_on', 'bg_color']]).setFontWeight('bold');
-    if (c.getRange('H1').getValue() === '') c.getRange('H1:I1').setValues([['portal_url', 'notify_email']]).setFontWeight('bold');
-    const color = /^#[0-9a-fA-F]{6}$/.test(String(f.bgColor)) ? String(f.bgColor) : DEFAULT_BG_COLOR;
-    const blur = Math.max(0, Math.min(30, parseFloat(f.blur) || 0));
-    let pu = null, ne = null;
-    if (f.portalUrl !== undefined) {
-      pu = String(f.portalUrl || '').trim();
-      if (pu && !/^https?:\/\/\S+$/i.test(pu)) throw new Error("ลิงก์เว็บต้องขึ้นต้นด้วย http:// หรือ https:// และห้ามมีช่องว่าง");
-    }
-    if (f.notifyEmail !== undefined) {
-      ne = String(f.notifyEmail || '').trim().toLowerCase();
-      if (ne && !EMAIL_RE.test(ne)) throw new Error("รูปแบบอีเมลแจ้งเตือนไม่ถูกต้อง");
-    }
-    c.getRange('C2').setValue(driveId_(f.imageId));
-    c.getRange('D2').setValue(blur);
-    c.getRange('F2:G2').setNumberFormat('@').setValues([[f.bgOn ? 'TRUE' : 'FALSE', color]]);
-    if (pu !== null) c.getRange('H2').setNumberFormat('@').setValue(pu.slice(0, 300));
-    if (ne !== null) c.getRange('I2').setNumberFormat('@').setValue(ne);
-    ctx.action = 'แก้ตั้งค่าหน้าเว็บ'; ctx.detail = (f.bgOn ? 'แสดงภาพ' : 'ปิดภาพ') + ' สี ' + color;
-    const st = settings_(); st.notifyEmail = notifyEmail_();
-    return st;
-  });
-}
-
-// ---------- จัดการผู้ใช้ผ่านหน้าเว็บ ----------
-function userSheet_() {
-  let s = sh_('USERS');
-  if (!s) {
-    s = ss_().insertSheet('USERS');
-    s.getRange('A1:F1').setValues([['user', 'password', 'groups', 'name', 'active', 'email']]).setFontWeight('bold');
-    s.getRange('A:B').setNumberFormat('@');
-    s.setFrozenRows(1);
-  }
-  if (!ucols_(s).email) s.getRange(1, Math.max(6, s.getLastColumn() + 1)).setValue('email').setFontWeight('bold'); // ชีตเดิมที่ F เป็น links จะได้ email ที่ G
-  return s;
-}
-
-function userRow_(s, name) {
-  const n = s.getLastRow();
-  if (n < 2) return -1;
-  const v = s.getRange(2, 1, n - 1, 1).getValues();
-  for (let i = 0; i < v.length; i++) if (String(v[i][0]).trim() === name) return i + 2;
-  return -1;
-}
-
-function isAdminName_(name) {
-  const s = sh_('custom');
-  if (!s || s.getLastRow() < 2) return false;
-  return s.getRange(2, 1, s.getLastRow() - 1, 1).getValues().some(r => String(r[0]).trim() === name);
-}
-
-function usersResult_() {
-  const s = userSheet_(), n = s.getLastRow(), c = ucols_(s);
-  const users = n < 2 ? [] : s.getRange(2, 1, n - 1, Math.max(5, c.width)).getValues()
-    .filter(r => r[0] !== '')
-    .map(r => ({ user: String(r[0]), groups: String(r[2]), name: String(r[3]), active: String(r[4]).toUpperCase() !== 'FALSE', email: String(r[c.email - 1]), links: userLinks_(r, c).join(',') }));
-  return { users: users, groups: allGroups_() }; // ไม่ส่งรหัสผ่านกลับไปที่หน้าเว็บ
-}
-
-function listUsers(u, p) {
-  try { auth_(u, p); return usersResult_(); } catch (e) { return { error: e.toString() }; }
-}
-
-function saveUser(f, u, p) {
-  return write_(u, p, ctx => {
-    const user = String(f.user || '').trim(), orig = String(f.orig || '').trim(), pass = String(f.password || '');
-    if (!/^[^\s,]{2,40}$/.test(user)) throw new Error("ชื่อผู้ใช้ต้องยาว 2–40 ตัวอักษร และห้ามมีช่องว่างหรือเครื่องหมาย ,");
-    if (isAdminName_(user)) throw new Error("ชื่อนี้ซ้ำกับบัญชีผู้ดูแล");
-    const s = userSheet_(), c = ucols_(s), r = orig ? userRow_(s, orig) : -1, clash = userRow_(s, user);
-    if (clash > 0 && clash !== r) throw new Error("มีชื่อผู้ใช้นี้อยู่แล้ว");
-    const email = String(f.email || '').trim().toLowerCase();
-    if (email && !EMAIL_RE.test(email)) throw new Error("รูปแบบอีเมลไม่ถูกต้อง");
-    if (email) {
-      const n = s.getLastRow();
-      const em = n < 2 ? [] : s.getRange(2, c.email, n - 1, 1).getValues();
-      for (let i = 0; i < em.length; i++) if (String(em[i][0]).trim().toLowerCase() === email && i + 2 !== r) throw new Error("อีเมลนี้ถูกใช้กับผู้ใช้อื่นแล้ว");
-    }
-    if (pass && pass.length < 4) throw new Error("รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร");
-    if (r < 0 && !pass && !email) throw new Error("ต้องตั้งรหัสผ่าน (อย่างน้อย 4 ตัวอักษร) หรือใส่อีเมลสำหรับล็อกอินด้วย Google");
-    const groups = String(f.groups || '').split(',').map(x => x.trim()).filter(Boolean).join(',');
-    const name = t_(f.name, 80) || user;
-    if (r < 0) {
-      const nr = s.getLastRow() + 1; // ไม่ตั้งรหัสผ่านได้ถ้ามีอีเมล = ใช้ได้เฉพาะล็อกอินด้วย Google
-      s.getRange(nr, 1, 1, 2).setNumberFormat('@').setValues([[user, pass ? hashPw_(pass) : '']]);
-      s.getRange(nr, 3, 1, 3).setValues([[groups, name, 'TRUE']]);
-      s.getRange(nr, c.email).setValue(email);
-    } else {
-      const keep = pass ? hashPw_(pass) : String(s.getRange(r, 2).getValue());
-      s.getRange(r, 1, 1, 2).setNumberFormat('@').setValues([[user, keep]]);
-      s.getRange(r, 3, 1, 2).setValues([[groups, name]]);
-      s.getRange(r, c.email).setValue(email);
-    }
-    ctx.action = r < 0 ? 'เพิ่มผู้ใช้' : 'แก้ไขผู้ใช้'; ctx.target = user;
-    ctx.detail = [groups ? 'กลุ่ม ' + groups : '', email ? 'อีเมล ' + email : '', pass ? 'ตั้ง/เปลี่ยนรหัสผ่าน' : ''].filter(Boolean).join(' | ');
-    return usersResult_();
-  });
-}
-
-function setUserActive(user, active, u, p) {
-  return write_(u, p, ctx => {
-    const s = userSheet_(), r = userRow_(s, String(user).trim());
-    if (r > 0) { s.getRange(r, 5).setValue(active ? 'TRUE' : 'FALSE'); ctx.action = active ? 'เปิดใช้ผู้ใช้' : 'ระงับผู้ใช้'; ctx.target = String(user).trim(); }
-    return usersResult_();
-  });
-}
-
-function deleteUser(user, u, p) {
-  return write_(u, p, ctx => {
-    const s = userSheet_(), r = userRow_(s, String(user).trim());
-    if (r > 0) { s.deleteRow(r); ctx.action = 'ลบผู้ใช้'; ctx.target = String(user).trim(); }
-    return usersResult_();
-  });
-}
-
-// ---------- ตรวจลิงก์เสีย (ชีต LINKCHECK) ----------
-// ใช้ GET เข้าไปที่แต่ละลิงก์ที่เปิดอยู่: 200-399 = ปกติ | 401/403 = ต้องล็อกอิน (ไม่ถือว่าเสีย) | 404/410/5xx/ติดต่อไม่ได้ = เสีย | อื่นๆ = ควรตรวจ
-function fetchCode_(url) { // แยกเป็นฟังก์ชันเฉพาะเพื่อให้ชุดทดสอบจำลองได้
-  return UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PortalLinkCheck/1.0)' } }).getResponseCode();
-}
-
-function mail_(to, subject, body) { MailApp.sendEmail(to, subject, body); }
-
-function classify_(code) {
-  if (code >= 200 && code < 400) return 'ok';
-  if (code === 401 || code === 403) return 'login';
-  if (code === 404 || code === 410 || code >= 500) return 'broken';
-  return 'warn';
-}
-
-function chkSheet_() {
-  let s = sh_('LINKCHECK');
-  if (!s) {
-    s = ss_().insertSheet('LINKCHECK');
-    s.getRange(1, 1, 1, CHK_HEADERS.length).setValues([CHK_HEADERS]).setFontWeight('bold');
-    s.getRange('A:A').setNumberFormat('@');
-    s.setFrozenRows(1);
-  }
-  return s;
-}
-
-function fmtAt_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm') : String(v); }
-
-function chkMap_() {
-  const s = sh_('LINKCHECK'), m = {};
-  if (!s || s.getLastRow() < 2) return m;
-  s.getRange(2, 1, s.getLastRow() - 1, 7).getValues().forEach(r => {
-    if (r[0] === '' || r[0] == null) return;
-    m[String(r[0])] = { res: String(r[4]), code: r[3] === '' ? '' : (Number(r[3]) || ''), note: String(r[5]), at: fmtAt_(r[6]) };
-  });
-  return m;
-}
-
-// ตรวจทีละลิงก์ ไม่เกิน maxMs (ที่เหลือใช้ผลครั้งก่อน) แล้วเขียนผลทั้งหมดลงชีต LINKCHECK
-function runLinkCheck_(maxMs) {
-  const t0 = new Date().getTime(), prev = chkMap_();
-  const items = readItems_().filter(it => /^https?:\/\//i.test(it.link) && String(it.active).toUpperCase() !== 'FALSE');
-  const rows = []; let checked = 0, partial = false;
-  items.forEach(it => {
-    if (!partial && new Date().getTime() - t0 > maxMs) partial = true;
-    if (partial) { // หมดเวลา: คงผลครั้งก่อนไว้ (ถ้ามี)
-      const o = prev[it.id];
-      if (o) rows.push([it.id, it.title, it.link, o.code, o.res, o.note, o.at]);
-      return;
-    }
-    let code = '', res, note = '';
-    try { code = fetchCode_(it.link); res = classify_(code); if (res !== 'ok') note = 'HTTP ' + code; }
-    catch (e) { res = 'broken'; note = String(e).replace(/^Exception:\s*/, '').slice(0, 120); }
-    checked++;
-    rows.push([it.id, it.title, it.link, code, res, note, new Date()]);
-  });
-  const l = LockService.getScriptLock(); l.waitLock(15000);
-  try {
-    const s = chkSheet_(), n = s.getLastRow();
-    if (n > 1) s.getRange(2, 1, n - 1, 7).clearContent();
-    if (rows.length) s.getRange(2, 1, rows.length, 7).setValues(rows);
-  } finally { l.releaseLock(); }
-  const count = k => rows.filter(r => r[4] === k).length;
-  return { total: items.length, checked: checked, broken: count('broken'), warn: count('warn'), partial: partial,
-           brokenIds: rows.filter(r => r[4] === 'broken').map(r => String(r[0])), prevBroken: Object.keys(prev).filter(k => prev[k].res === 'broken') };
-}
-
-function checkLinks(u, p) { // ปุ่ม "ตรวจลิงก์" ในหน้าผู้ดูแล
-  try {
-    auth_(u, p);
-    const r = runLinkCheck_(240000);
-    audit_(String(u).trim(), 'ตรวจลิงก์เสีย', '', 'ตรวจ ' + r.checked + '/' + r.total + ' | เสีย ' + r.broken + ' | ควรตรวจ ' + r.warn + (r.partial ? ' | ตรวจไม่ครบ (หมดเวลา)' : ''));
-    const d = getData(u, p); d.checkResult = { total: r.total, checked: r.checked, broken: r.broken, warn: r.warn, partial: r.partial };
-    return d;
-  } catch (e) { return { error: e.toString() }; }
-}
-
-// ตั้งเป็น Trigger รายวัน/รายสัปดาห์ได้: ตรวจแล้วอีเมลแจ้งเฉพาะลิงก์ที่เพิ่งเสีย (ถ้าตั้งอีเมลแจ้งเตือนไว้ในหน้าตั้งค่า)
-function checkLinksScheduled() {
-  const r = runLinkCheck_(270000), fresh = r.brokenIds.filter(id => r.prevBroken.indexOf(id) < 0), to = notifyEmail_();
-  audit_('(ระบบ)', 'ตรวจลิงก์อัตโนมัติ', '', 'ตรวจ ' + r.checked + '/' + r.total + ' | เสีย ' + r.broken + ' | ใหม่ ' + fresh.length);
-  if (to && fresh.length) {
-    const m = chkMap_();
-    const items = readItems_().filter(it => fresh.indexOf(it.id) > -1);
-    const body = 'พบลิงก์ที่เข้าไม่ได้เพิ่ม ' + fresh.length + ' รายการ:\n\n' + items.map(it => '- ' + it.title + '\n  ' + it.link + '\n  ' + (m[it.id] ? m[it.id].note : '')).join('\n\n') + '\n\nเข้าไปแก้ไขได้ที่หน้าผู้ดูแลของ Portal';
-    try { mail_(to, '[Portal] พบลิงก์เสีย ' + fresh.length + ' รายการ', body); } catch (e) { audit_('(ระบบ)', 'ส่งอีเมลแจ้งเตือนไม่สำเร็จ', to, String(e).slice(0, 200)); }
-  }
-  return r;
-}
-
-function checkLinksNow() { // จากเมนู Portal
-  const r = runLinkCheck_(270000);
-  audit_('(เมนูชีต)', 'ตรวจลิงก์เสีย', '', 'ตรวจ ' + r.checked + '/' + r.total + ' | เสีย ' + r.broken + ' | ควรตรวจ ' + r.warn);
-  tell_('ตรวจลิงก์ ' + r.checked + ' จาก ' + r.total + ' รายการ\nเสีย: ' + r.broken + '   ควรตรวจ: ' + r.warn + (r.partial ? '\n\n(หมดเวลาก่อนตรวจครบ รันซ้ำเพื่อตรวจที่เหลือ)' : '') + '\n\nดูรายละเอียดที่ชีต LINKCHECK หรือในหน้าผู้ดูแล');
 }
