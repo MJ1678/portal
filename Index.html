@@ -232,7 +232,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 
   <div id="banner" class="banner" role="status" hidden><span id="banTxt"></span><button type="button" id="banX" aria-label="ปิดประกาศ"><i class="fas fa-xmark"></i></button></div>
 
-<!--@admin-->
+<? if (adminPage) { ?>
   <div id="admin">
     <span><i class="fas fa-user-gear me-2"></i>ผู้ดูแล · เข้าชม <b id="sv">0</b> ครั้ง</span>
     <span class="d-flex align-items-center gap-1">
@@ -240,7 +240,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
       <button id="admMenuBtn" class="btn btn-outline-light btn-sm rounded-pill px-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#adminDrawer" aria-controls="adminDrawer"><i class="fas fa-bars me-1"></i>เมนู</button>
     </span>
   </div>
-<!--@/admin-->
+<? } ?>
 
   <div class="search">
     <i class="fas fa-magnifying-glass"></i>
@@ -260,7 +260,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
   <button id="loginBtn" class="access-btn" onclick="loginClick()">เข้าสู่ระบบ</button>
 </div></footer>
 
-<!--@admin-->
+<? if (adminPage) { ?>
 <div class="offcanvas offcanvas-end admin-drawer" tabindex="-1" id="adminDrawer" aria-labelledby="admTitle" data-bs-theme="dark">
   <div class="offcanvas-header">
     <h6 class="offcanvas-title fw-bold" id="admTitle"><i class="fas fa-user-gear me-2"></i>เมนูผู้ดูแล</h6>
@@ -287,7 +287,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
   </div>
 </div>
 
-<!--@/admin-->
+<? } ?>
 <div class="modal fade" id="loginModal" tabindex="-1"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content text-dark shadow-lg login-card">
   <div class="login-hero">
     <button type="button" class="btn-close login-x" data-bs-dismiss="modal" aria-label="ปิด"></button>
@@ -306,7 +306,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
   </div>
 </div></div></div>
 
-<!--@admin-->
+<? if (adminPage) { ?>
 <div class="modal fade" id="formModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content text-dark shadow-lg">
   <div class="modal-header mh"><h6 class="fw-bold" id="formTitle">เพิ่มลิงก์</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
   <div class="modal-body mb4">
@@ -441,7 +441,7 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
   </div>
 </div>
 
-<!--@/admin-->
+<? } ?>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
@@ -694,7 +694,7 @@ addEventListener('keydown', e => {
 });
 
 const isHex = c => /^#[0-9a-f]{6}$/i.test(String(c || ''));
-/*@admin*/
+<? if (adminPage) { ?>
 // --- ฟอร์มเพิ่ม/แก้ไขลิงก์ ---
 const PRESET_CATS = ['ช่องทางติดต่อหลัก', 'ระบบงาน HR', 'บัญชีและการเงิน', 'คู่มือปฏิบัติงาน (SOP)', 'แจ้งซ่อม (IT / อาคารสถานที่)'];
 const EMOJIS = ['📄', '📊', '📈', '🔧', '💧', '🚗', '🚖', '🛢️', '🎨', '📥', '🎫', '🔋', '⚠️', '📞', '👥', '💰', '🏢', '🧯'];
@@ -769,7 +769,7 @@ $('f').onsubmit = async e => {
   await act(id ? 'updateData' : 'saveData', ...(id ? [id, d] : [d]));
 };
 
-/*@/admin*/
+<? } ?>
 // --- เข้าสู่ระบบ ---
 // ===== Genie effect =====
 // หั่นภาพหน้าจอเป็นแถบแนวนอน แล้วคำนวณตำแหน่ง/ความกว้างของ "เส้นขอบ" แต่ละเส้นตามเวลา:
@@ -900,7 +900,7 @@ async function doLogout() {
   undo();
   lb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 500, fill: 'backwards' }); // ปุ่ม “เข้าสู่ระบบ” ค่อยๆ ปรากฏ
 }
-/*@admin*/
+<? if (adminPage) { ?>
 // เมนูผู้ดูแล (Drawer): ปิด Drawer ให้เสร็จก่อน แล้วค่อยเปิดหน้าต่าง/แผงที่เลือก (กัน modal ซ้อนกับ Drawer)
 const ADM_GO = { form: () => openForm(), users: () => openTool('users'), cats: () => openTool('cats'), trash: () => openTool('trash'),
   stats: () => openTool('stats'), audit: () => openTool('audit'), look: () => openLook(), settings: () => openSettings() };
@@ -910,7 +910,7 @@ $('adminDrawer').addEventListener('click', e => {
   el.addEventListener('hidden.bs.offcanvas', () => go(), { once: true });
   bootstrap.Offcanvas.getOrCreateInstance(el).hide();
 });
-/*@/admin*/
+<? } ?>
 // ปุ่ม Back ของ Android (และท่าปัดกลับ): ปิดหน้าต่าง/เมนูที่เปิดอยู่ก่อน แทนที่จะออกจากหน้าเว็บ
 (function () {
   let depth = 0, skip = 0, byBack = false;
@@ -931,7 +931,7 @@ function loginClick() { if (me) doLogout(); else modal('loginModal').show(); }
 $('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('foot').onclick = () => { if (isAdmin) openSettings('sFoot'); };
 
-/*@admin*/
+<? if (adminPage) { ?>
 // --- ตั้งค่าข้อความ / ประกาศ / ป้ายใหม่ ---
 let qrObj = null;
 async function openSettings(focusId) {
@@ -1302,7 +1302,7 @@ $('toolBody').addEventListener('click', e => {
   TOOLS[tool].click(b, e);
 });
 
-/*@/admin*/
+<? } ?>
 // --- จำดาว/ใช้ล่าสุด/หมวด แยกตามเครื่อง ---
 // Apps Script แสดงหน้าเว็บใน iframe ซึ่งหลายเบราว์เซอร์ (Safari, LINE, โหมดส่วนตัว) บล็อกหรือล้าง localStorage
 // จึงเก็บข้อมูลไว้ที่เซิร์ฟเวอร์ (ชีต DEVICES) ตามรหัสเครื่อง โดยเก็บรหัสเครื่องไว้ใน localStorage

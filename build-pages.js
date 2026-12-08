@@ -23,11 +23,10 @@ const DEF = {
 
 const SRC = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8').replace(/\r\n/g, '\n'); // ไฟล์ต้นฉบับอาจเป็น CRLF
 
-// แยกหน้าผู้ดูแลออกจากหน้าปกติ (ตรงกับ splitAdmin_ ใน Code.gs): บล็อก <!--@admin-->…<!--@/admin--> และ /*@admin*/…/*@/admin*/
-// admin=false → ตัดทิ้ง | admin=true → เอาเฉพาะตัวคั่นออก
+// แยกหน้าผู้ดูแลออกจากหน้าปกติ: ใน Index.html ส่วนของผู้ดูแลถูกครอบด้วยบล็อกเทมเพลต <? if (adminPage) { ?> … <? } ?>
+// (Apps Script ประมวลผลเอง) ที่นี่จึงตัดบล็อกทิ้ง (admin=false) หรือเอาเฉพาะแท็กออก (admin=true)
 function splitAdmin(src, admin) {
-  const H = /<!--@admin-->\n?([\s\S]*?)<!--@\/admin-->\n?/g, J = /\/\*@admin\*\/\n?([\s\S]*?)\/\*@\/admin\*\/\n?/g;
-  return String(src).replace(H, admin ? '$1' : '').replace(J, admin ? '$1' : '');
+  return String(src).replace(/<\? if \(adminPage\) \{ \?>\n?([\s\S]*?)<\? \} \?>\n?/g, admin ? '$1' : '');
 }
 
 // สร้างหน้าเว็บ 1 แบบ: ปกติ (index.html + app.js) หรือผู้ดูแล (admin.html + app.admin.js)
