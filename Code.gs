@@ -100,16 +100,27 @@ function findAdmin_(u, p) {
   return null;
 }
 
+// หาตำแหน่งคอลัมน์ email / links ในชีต USERS จากหัวคอลัมน์ (เลขคอลัมน์เริ่มที่ 1, ไม่พบ = 0)
+function ucols_(s) {
+  const h = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map(x => String(x).trim().toLowerCase());
+  return { email: h.indexOf('email') + 1, links: h.indexOf('links') + 1, width: h.length };
+}
+// คอลัมน์ links = รหัสลิงก์ (id) ที่ผู้ใช้คนนี้ได้รับสิทธิ์รายคน คั่นด้วย ,
+function userLinks_(r, c) {
+  return c.links ? String(r[c.links - 1]).split(',').map(x => x.trim()).filter(Boolean) : [];
+}
+
 function findUser_(u, p) {
   const s = sh_('USERS');
   if (!s || s.getLastRow() < 2) return null;
-  const rows = s.getRange(2, 1, s.getLastRow() - 1, 5).getValues();
+  const c = ucols_(s);
+  const rows = s.getRange(2, 1, s.getLastRow() - 1, Math.max(5, c.width)).getValues();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (String(r[0]).trim() !== u || String(r[4]).toUpperCase() === 'FALSE' || !pwMatch_(r[1], p)) continue;
     if (!isHashed_(r[1])) upgradePw_(s, i + 2, p);
     return { admin: false, user: u, name: String(r[3] || u),
-             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean) };
+             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean), links: userLinks_(r, c) };
   }
   return null;
 }
@@ -137,12 +148,14 @@ function ssoUser_() {
   if (!em) return null;
   const s = sh_('USERS');
   if (!s || s.getLastRow() < 2) return null;
-  const rows = s.getRange(2, 1, s.getLastRow() - 1, 6).getValues();
+  const c = ucols_(s);
+  if (!c.email) return null;
+  const rows = s.getRange(2, 1, s.getLastRow() - 1, Math.max(5, c.width)).getValues();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i], name = String(r[0]).trim();
-    if (!name || String(r[5]).trim().toLowerCase() !== em || String(r[4]).toUpperCase() === 'FALSE') continue;
+    if (!name || String(r[c.email - 1]).trim().toLowerCase() !== em || String(r[4]).toUpperCase() === 'FALSE') continue;
     return { admin: false, sso: true, user: name, name: String(r[3] || name),
-             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean) };
+             groups: String(r[2]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean), links: userLinks_(r, c) };
   }
   return null;
 }
@@ -284,7 +297,7 @@ function canSee_(it, who) {
   const a = (it.access || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
   if (!a.length) return true;
   if (!who) return false;
-  return who.admin || a.indexOf('login') > -1 || a.some(g => who.groups.indexOf(g) > -1);
+  return who.admin || a.indexOf('login') > -1 || a.some(g => who.groups.indexOf(g) > -1) || (who.links || []).indexOf(String(it.id)) > -1;
 }
 
 function allGroups_() {
@@ -589,7 +602,7 @@ function userSheet_() {
     s.getRange('A:B').setNumberFormat('@');
     s.setFrozenRows(1);
   }
-  if (s.getRange('F1').getValue() === '') s.getRange('F1').setValue('email').setFontWeight('bold');
+  if (!ucols_(s).email) s.getRange(1, Math.max(6, s.getLastColumn() + 1)).setValue('email').setFontWeight('bold'); // ชีตเดิมที่ F เป็น links จะได้ email ที่ G
   return s;
 }
 
@@ -608,10 +621,10 @@ function isAdminName_(name) {
 }
 
 function usersResult_() {
-  const s = userSheet_(), n = s.getLastRow();
-  const users = n < 2 ? [] : s.getRange(2, 1, n - 1, 6).getValues()
+  const s = userSheet_(), n = s.getLastRow(), c = ucols_(s);
+  const users = n < 2 ? [] : s.getRange(2, 1, n - 1, Math.max(5, c.width)).getValues()
     .filter(r => r[0] !== '')
-    .map(r => ({ user: String(r[0]), groups: String(r[2]), name: String(r[3]), active: String(r[4]).toUpperCase() !== 'FALSE', email: String(r[5]) }));
+    .map(r => ({ user: String(r[0]), groups: String(r[2]), name: String(r[3]), active: String(r[4]).toUpperCase() !== 'FALSE', email: String(r[c.email - 1]), links: userLinks_(r, c).join(',') }));
   return { users: users, groups: allGroups_() }; // ไม่ส่งรหัสผ่านกลับไปที่หน้าเว็บ
 }
 
@@ -624,13 +637,13 @@ function saveUser(f, u, p) {
     const user = String(f.user || '').trim(), orig = String(f.orig || '').trim(), pass = String(f.password || '');
     if (!/^[^\s,]{2,40}$/.test(user)) throw new Error("ชื่อผู้ใช้ต้องยาว 2–40 ตัวอักษร และห้ามมีช่องว่างหรือเครื่องหมาย ,");
     if (isAdminName_(user)) throw new Error("ชื่อนี้ซ้ำกับบัญชีผู้ดูแล");
-    const s = userSheet_(), r = orig ? userRow_(s, orig) : -1, clash = userRow_(s, user);
+    const s = userSheet_(), c = ucols_(s), r = orig ? userRow_(s, orig) : -1, clash = userRow_(s, user);
     if (clash > 0 && clash !== r) throw new Error("มีชื่อผู้ใช้นี้อยู่แล้ว");
     const email = String(f.email || '').trim().toLowerCase();
     if (email && !EMAIL_RE.test(email)) throw new Error("รูปแบบอีเมลไม่ถูกต้อง");
     if (email) {
       const n = s.getLastRow();
-      const em = n < 2 ? [] : s.getRange(2, 6, n - 1, 1).getValues();
+      const em = n < 2 ? [] : s.getRange(2, c.email, n - 1, 1).getValues();
       for (let i = 0; i < em.length; i++) if (String(em[i][0]).trim().toLowerCase() === email && i + 2 !== r) throw new Error("อีเมลนี้ถูกใช้กับผู้ใช้อื่นแล้ว");
     }
     if (pass && pass.length < 4) throw new Error("รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร");
@@ -640,12 +653,13 @@ function saveUser(f, u, p) {
     if (r < 0) {
       const nr = s.getLastRow() + 1; // ไม่ตั้งรหัสผ่านได้ถ้ามีอีเมล = ใช้ได้เฉพาะล็อกอินด้วย Google
       s.getRange(nr, 1, 1, 2).setNumberFormat('@').setValues([[user, pass ? hashPw_(pass) : '']]);
-      s.getRange(nr, 3, 1, 4).setValues([[groups, name, 'TRUE', email]]);
+      s.getRange(nr, 3, 1, 3).setValues([[groups, name, 'TRUE']]);
+      s.getRange(nr, c.email).setValue(email);
     } else {
       const keep = pass ? hashPw_(pass) : String(s.getRange(r, 2).getValue());
       s.getRange(r, 1, 1, 2).setNumberFormat('@').setValues([[user, keep]]);
       s.getRange(r, 3, 1, 2).setValues([[groups, name]]);
-      s.getRange(r, 6).setValue(email);
+      s.getRange(r, c.email).setValue(email);
     }
     ctx.action = r < 0 ? 'เพิ่มผู้ใช้' : 'แก้ไขผู้ใช้'; ctx.target = user;
     ctx.detail = [groups ? 'กลุ่ม ' + groups : '', email ? 'อีเมล ' + email : '', pass ? 'ตั้ง/เปลี่ยนรหัสผ่าน' : ''].filter(Boolean).join(' | ');

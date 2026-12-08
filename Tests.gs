@@ -352,6 +352,37 @@ function runTests() {
     ok(saveSettings({ bgOn: true, notifyEmail: 'bad' }, ...A).error, 'อีเมลแจ้งเตือนผิดรูปแบบต้องถูกปฏิเสธ');
     st = saveSettings({ bgOn: true, bgColor: '#0b1215', blur: 5, imageId: '', portalUrl: '', notifyEmail: '' }, ...A);
     ok(st.portalUrl === '' && st.notifyEmail === '', 'ส่งค่าว่างมาเพื่อลบได้');
+
+    // 20) สิทธิ์รายคน (คอลัมน์ links ในชีต USERS) และชีต USERS ที่ F เป็น links ไม่ใช่ email
+    fresh({
+      USERS: [['user', 'password', 'groups', 'name', 'active', 'links'],
+        ['staff', '1234', 'USER', 'USER1', 'TRUE', '2, 4'],
+        ['plain', '1234', 'USER', 'USER2', 'TRUE', '']],
+      DATA: [header,
+        ['1', 'ทุกคน', 'd', 'https://a.example', 'A', '', '', 'TRUE', '', '', ''],
+        ['2', 'ส่วนตัว 2', 'd', 'https://b.example', 'A', '', '', 'TRUE', '', '', 'private'],
+        ['3', 'ส่วนตัว 3', 'd', 'https://c.example', 'A', '', '', 'TRUE', '', '', 'private'],
+        ['4', 'ส่วนตัว 4', 'd', 'https://d.example', 'B', '', '', 'TRUE', '', '', 'private']]
+    });
+    eq(titles(getData()), ['ทุกคน'], 'ผู้เข้าชมทั่วไปไม่เห็นลิงก์ private');
+    eq(titles(getData('plain', '1234')), ['ทุกคน'], 'ผู้ใช้ที่ไม่ได้รับสิทธิ์รายคนไม่เห็นลิงก์ private');
+    eq(titles(getData('staff', '1234')), ['ทุกคน', 'ส่วนตัว 2', 'ส่วนตัว 4'], 'ผู้ใช้เห็นเฉพาะลิงก์ private ที่อยู่ในคอลัมน์ links ของตน');
+    eq(titles(getData('admin', 'secret')), ['ทุกคน', 'ส่วนตัว 2', 'ส่วนตัว 3', 'ส่วนตัว 4'], 'ผู้ดูแลเห็นทุกลิงก์');
+    sessionEmail_ = () => 'x@example.com';
+    ok(!('me' in getData()), 'ชีตที่ไม่มีคอลัมน์ email ต้องไม่ทำให้ SSO พัง');
+    sessionEmail_ = realSess;
+    // บันทึก/แก้ไขผู้ใช้ต้องไม่ทับคอลัมน์ links และต้องสร้างคอลัมน์ email ต่อท้าย
+    b = ss_();
+    r = saveUser({ orig: 'staff', user: 'staff', name: 'USER1', groups: 'USER', email: 'Staff@Example.com' }, ...A);
+    ok(!r.error, 'แก้ไขผู้ใช้ในชีตที่ F เป็น links ต้องไม่ error');
+    ok(String(b.sheets.USERS.d[1][5]) === '2, 4', 'แก้ไขผู้ใช้ต้องไม่ทับคอลัมน์ links');
+    ok(String(b.sheets.USERS.d[0][6]) === 'email' && String(b.sheets.USERS.d[1][6]) === 'staff@example.com', 'อีเมลต้องไปอยู่คอลัมน์ email ที่เพิ่มต่อท้าย');
+    ok(r.users.filter(x => x.user === 'staff')[0].links === '2,4', 'listUsers ส่งค่า links กลับมาให้ผู้ดูแล');
+    r = saveUser({ user: 'newbie', name: 'N', password: 'abcd', groups: 'USER', email: 'n@example.com' }, ...A);
+    ok(!r.error && String(b.sheets.USERS.d[3][5] || '') === '' && String(b.sheets.USERS.d[3][6]) === 'n@example.com', 'ผู้ใช้ใหม่ต้องไม่เขียนอีเมลลงคอลัมน์ links');
+    sessionEmail_ = () => 'staff@example.com';
+    eq(titles(getData()), ['ทุกคน', 'ส่วนตัว 2', 'ส่วนตัว 4'], 'SSO ต้องได้สิทธิ์รายคนด้วย');
+    sessionEmail_ = realSess;
   } catch (e) {
     failures.push('ชุดทดสอบหยุดกลางคันด้วยข้อผิดพลาด: ' + e + (e && e.stack ? '\n' + e.stack : ''));
   } finally {
