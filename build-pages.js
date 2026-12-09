@@ -80,12 +80,13 @@ html = html.replace('<meta charset="utf-8">', [
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
-  '<meta name="apple-mobile-web-app-title" content="Portal">',
-  '<title>Resource Portal</title>',
+  '<meta name="apple-mobile-web-app-title" content="' + (admin ? 'Portal Admin' : 'Portal') + '">',
+  '<title>' + (admin ? 'Resource Portal · ผู้ดูแล' : 'Resource Portal') + '</title>',
   '<link rel="icon" href="favicon.ico" sizes="any">',
   '<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
-  '<link rel="manifest" href="manifest.webmanifest">',
+  // หน้าผู้ดูแลใช้ manifest ของตัวเอง (start_url เป็น admin.html) ไม่งั้นการเพิ่มไปหน้าโฮมของ iPhone/Android จะเปิดหน้าสาธารณะแทน
+  '<link rel="manifest" href="' + (admin ? 'manifest.admin.webmanifest' : 'manifest.webmanifest') + '">',
   '<meta name="theme-color" content="#0d1f1a">',
   // ใช้สีที่จำไว้จากครั้งก่อนทันที (ก่อนวาดหน้าแรก) เพื่อไม่ให้แถบบน/ล่างกระพริบเป็นสีอื่นตอนรีเฟรช
   '<script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>'
@@ -93,7 +94,7 @@ html = html.replace('<meta charset="utf-8">', [
 return { html: html, app: app };
 }
 
-const MANIFEST = {
+const MANIFEST_BASE = {
   name: 'Resource Portal', short_name: 'Portal', id: './', start_url: './', scope: './', display: 'standalone', lang: 'th', orientation: 'any',
   background_color: '#0d1f1a', theme_color: '#0d1f1a',
   icons: [
@@ -248,6 +249,9 @@ fs.writeFileSync(path.join(OUT, 'app.admin.js'), ADM.app + '\n');
 fs.writeFileSync(path.join(OUT, 'shim.js'), SHIM);
 fs.writeFileSync(path.join(OUT, 'loader.js'), LOADER);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
+const MANIFEST = MANIFEST_BASE;
+const MANIFEST_ADMIN = Object.assign({}, MANIFEST_BASE, { name: 'Resource Portal · ผู้ดูแล', short_name: 'Portal Admin', id: './admin.html', start_url: './admin.html' });
 fs.writeFileSync(path.join(OUT, 'manifest.webmanifest'), JSON.stringify(MANIFEST, null, 2) + '\n');
+fs.writeFileSync(path.join(OUT, 'manifest.admin.webmanifest'), JSON.stringify(MANIFEST_ADMIN, null, 2) + '\n');
 if (!fs.existsSync(path.join(OUT, 'config.js'))) fs.writeFileSync(path.join(OUT, 'config.js'), CONFIG);
 console.log('สร้าง docs/ เรียบร้อย: index.html, admin.html, app.js, app.admin.js, shim.js, loader.js' + (fs.existsSync(path.join(OUT, 'config.js')) ? ', config.js' : ''));
