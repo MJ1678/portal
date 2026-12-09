@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.7.7";
+const APP_VERSION = "3.7.8";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
