@@ -60,13 +60,21 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .tabs{position:relative;z-index:2;display:flex;gap:8px;overflow-x:auto;margin:-20px 0 36px;padding-bottom:4px;scrollbar-width:none}
 .tabs:empty{display:none}
 /* แท็บหมวดที่ยาวเกินจอ: เงาจางที่ขอบด้านที่ยังเลื่อนต่อได้ บอกว่ายังมีหมวดอื่นซ่อนอยู่ */
-.tabs.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
-.tabs.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
-.tabs.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+.tabs.fr,.qa.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.tabs.fl,.qa.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
+.tabs.fl.fr,.qa.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
 .tab{flex:none;padding:6px 16px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--mute);font:inherit;font-size:.85rem;cursor:pointer;transition:background .2s,color .2s}
 .tab small{margin-left:4px;opacity:.7}
 .tab:hover:not(.on){color:var(--ink);border-color:var(--mute)}
 .tab.on{background:var(--ink);border-color:var(--ink);color:#0b1f17}
+/* แถบทางลัด: ปักหมุด + ใช้ล่าสุด รวมเป็นแถวชิปเดียวแนวนอน (แทนส่วนยาวสองส่วนที่ซ้ำลิงก์ในหมวด) */
+.qa{display:flex;align-items:center;gap:8px;overflow-x:auto;margin:0 0 30px;padding:2px 0 6px;scrollbar-width:none}
+.qa::-webkit-scrollbar{display:none}
+.qa .ql{flex:none;display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:.8rem;font-weight:300;white-space:nowrap}
+.qa .ql:not(:first-child){margin-left:12px}
+.qchip{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:15em;min-height:40px;padding:0 16px;border:1px solid var(--line);border-left:3px solid var(--c,var(--line));border-radius:99px;background:var(--card-bg);-webkit-backdrop-filter:blur(var(--card-blur));backdrop-filter:blur(var(--card-blur));color:var(--ink);font-size:.9rem;font-weight:300;text-decoration:none;transition:border-color .2s,background .2s}
+.qchip .qt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qchip:hover{border-color:var(--mute);border-left-color:var(--c,var(--mute));color:var(--ink)}
 .item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);box-shadow:inset 3px 0 0 var(--c,transparent);background-color:var(--card-bg);-webkit-backdrop-filter:blur(var(--card-blur));backdrop-filter:blur(var(--card-blur));transition:background-image .2s}
 .item:hover{background-image:linear-gradient(rgba(255,255,255,.08),rgba(255,255,255,.08))}
 .item.sel{background-image:linear-gradient(rgba(255,255,255,.15),rgba(255,255,255,.15))}
@@ -628,17 +636,18 @@ function row(i, adm, canUp, canDown) {
 }
 
 // แท็บหมวด: เลื่อนให้แท็บที่เลือกอยู่ในจอ (ตอนวาดแท็บใหม่ตำแหน่งเลื่อนถูกรีเซ็ต) และแสดงเงาจางที่ขอบด้านที่ยังเลื่อนต่อได้
-function tabsFade(center) {
-  const t = $('tabs'); if (!t || !t.firstElementChild) return;
+function edgeFade(t, center, sel) {
+  if (!t || !t.firstElementChild) return;
   if (center) {
-    const on = t.querySelector('.tab.on');
+    const on = t.querySelector(sel);
     if (on && (on.offsetLeft < t.scrollLeft || on.offsetLeft + on.offsetWidth > t.scrollLeft + t.clientWidth)) t.scrollLeft = on.offsetLeft - (t.clientWidth - on.offsetWidth) / 2;
   }
   t.classList.toggle('fl', t.scrollLeft > 4);
   t.classList.toggle('fr', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
 }
+const tabsFade = center => edgeFade($('tabs'), center, '.tab.on');
 $('tabs').addEventListener('scroll', () => tabsFade(), { passive: true });
-addEventListener('resize', () => tabsFade());
+addEventListener('resize', () => { tabsFade(); edgeFade($('qa')); });
 function render() {
   const ts = terms(), k = ts.length > 0, byId = id => items.find(i => i.id === id);
   const sec = (name, list, adm) => `<section class="sec" data-cat="${esc(name)}" style="--c:${colorOf(name)}"><h2><span class="hn">${esc(name)}</span><span>${list.length}</span></h2>${list.map((i, n) => row(i, adm, n > 0, n < list.length - 1)).join('')}</section>`;
@@ -654,9 +663,9 @@ function render() {
   tabsFade(true);
   let h = '';
   if (!k && !cat && !flt) {
-    const p = pins.map(byId).filter(Boolean), r = recent.map(byId).filter(Boolean);
-    if (p.length) h += sec('ปักหมุด', p, false);
-    if (r.length) h += sec('ใช้ล่าสุด', r, false);
+    const p = pins.map(byId).filter(Boolean), pinSet = new Set(p.map(i => i.id)), r = recent.map(byId).filter(i => i && !pinSet.has(i.id));
+    const chip = i => `<a class="qchip" href="${esc(safeHref(i.link))}" target="_blank" rel="noopener" data-id="${esc(i.id)}" title="${esc(i.title)}" style="--c:${isHex(i.color) ? i.color : colorOf(i.category || 'ทั่วไป')}">${i.icon ? `<span class="ico">${esc(i.icon)}</span>` : ''}<span class="qt">${esc(i.title)}</span></a>`;
+    if (p.length || r.length) h += `<div class="qa" id="qa" role="group" aria-label="ทางลัด: ปักหมุดและใช้ล่าสุด">${p.length ? '<span class="ql"><i class="fas fa-star" aria-hidden="true"></i>ปักหมุด</span>' + p.map(chip).join('') : ''}${r.length ? '<span class="ql"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i>ใช้ล่าสุด</span>' + r.map(chip).join('') : ''}</div>`;
   }
   const passF = i => !flt || (flt === 'new' ? isFresh(i) : isIssue(i));
   const hay = i => `${i.title} ${i.description || i.desc || ''} ${i.category || 'ทั่วไป'}`.toLowerCase();
@@ -665,10 +674,19 @@ function render() {
        .forEach(i => (g[i.category || 'ทั่วไป'] = g[i.category || 'ทั่วไป'] || []).push(i));
   Object.keys(g).forEach(c => h += sec(c, g[c], isAdmin));
   $('grid').innerHTML = h || `<div class="empty">${k ? `ไม่พบ “${esc(q)}” ลองคำอื่น หรือกดปุ่ม ✕ เพื่อล้างการค้นหา` : flt ? 'ไม่มีรายการในตัวกรองนี้' : isAdmin ? 'ยังไม่มีลิงก์ กด “เพิ่มลิงก์” เพื่อเริ่มต้น' : me ? 'ยังไม่มีลิงก์ที่คุณเข้าถึงได้' : 'เข้าสู่ระบบเพื่อดูลิงก์ตามสิทธิ์ของคุณ'}</div>`;
+  edgeFade($('qa'));
   selIdx = -1;
 }
 
+// เปิดลิงก์ (จากแถวหรือชิปทางลัด): จำเป็น “ใช้ล่าสุด” และนับสถิติ
+function usedLink(id, it) {
+  recent = [id, ...recent.filter(x => x !== id)].slice(0, 5); savePrefs();
+  if (!isAdmin) run('logClick', id, it && it.title, T).catch(() => {});
+}
+$('grid').addEventListener('scroll', e => { if (e.target.id === 'qa') edgeFade(e.target); }, true); // scroll ไม่ bubble จึงดักตอน capture
 $('grid').addEventListener('click', e => {
+  const qc = e.target.closest('.qchip');
+  if (qc) { usedLink(qc.dataset.id, items.find(i => i.id === qc.dataset.id)); return; }
   const r = e.target.closest('.item'); if (!r) return;
   const id = r.dataset.id, b = e.target.closest('[data-a]'), it = items.find(i => i.id === id);
   if (b) {
@@ -680,10 +698,7 @@ $('grid').addEventListener('click', e => {
     else if (a === 'toggle') act('setActive', id, String(it.active).toUpperCase() === 'FALSE');
     else if (a === 'up' || a === 'down') act('moveData', id, a);
     else if (a === 'del' && confirm('ลบรายการนี้? (ย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน)')) act('deleteData', id);
-  } else if (e.target.closest('.main')) {
-    recent = [id, ...recent.filter(x => x !== id)].slice(0, 5); savePrefs();
-    if (!isAdmin) run('logClick', id, it && it.title, T).catch(() => {});
-  }
+  } else if (e.target.closest('.main')) usedLink(id, it);
 });
 
 // ลากวางเพื่อจัดเรียง (ผู้ดูแล, ภายในหมวดเดียวกัน; บนมือถือใช้ปุ่มลูกศร)
