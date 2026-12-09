@@ -341,7 +341,7 @@ async function doLogin() {
   if (btn.classList.contains('btn-loading')) return; // กันกดซ้ำระหว่างแอนิเมชัน
   btn.classList.add('btn-loading');
   try {
-    const r = await run('login', u, p);
+    const r = await run('login', u, p, device);
     if (!r.success) throw new Error(r.message);
     if (r.admin && !ADMIN_PAGE) { run('logout', r.token).catch(() => {}); throw new Error('บัญชีผู้ดูแลต้องเข้าสู่ระบบที่หน้าผู้ดูแล (ต่อท้ายลิงก์ด้วย ?page=admin)'); }
     // โหลดข้อมูลหลังล็อกอินไปพร้อมกับแอนิเมชัน

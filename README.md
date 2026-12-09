@@ -16,6 +16,7 @@ GitHub Pages (docs/)  ──fetch POST/GET──▶  Apps Script Web App (Code.g
 | `Setup.gs` | เมนู Portal ในชีต: สร้างชีตเริ่มต้น ติดตั้ง trigger เข้ารหัสรหัสผ่าน |
 | `Index.html` | หน้าเว็บต้นฉบับ (ไฟล์เดียว ใช้ทั้ง 2 แบบ) |
 | `build-pages.js` | สร้าง `docs/` จาก `Index.html` (ได้ `index.html` + `app.js` สำหรับผู้ใช้ทั่วไป และ `admin.html` + `app.admin.js` สำหรับผู้ดูแล) |
+| `tests/core.test.js` | ชุดทดสอบตรรกะหลักของ `Code.gs` ด้วยชีตจำลอง รันด้วย `node tests/core.test.js` (ไม่ต้องติดตั้งอะไร และไม่ถูกส่งขึ้น Apps Script) |
 | `docs/` | หน้าเว็บสำหรับ GitHub Pages (สร้างอัตโนมัติ ยกเว้น `config.js` ที่ต้องแก้เอง) |
 | `appsscript.json` | manifest ของ Apps Script (Web App: Execute as Me / Anyone) |
 
