@@ -93,7 +93,7 @@ async function act(fn, ...a) {
 }
 // ปุ่มเข้า/ออกจากระบบ (อยู่ข้างคำอธิบายใต้หัวเรื่อง) — r = ผลล็อกอิน หรือ null เมื่อยังไม่ล็อกอิน
 function setLoginBtn(r) {
-  const b = $('loginBtn');
+  const b = $('loginBtn'); if (!b) return; // หน้าปกติของผู้ใช้ทั่วไปไม่มีปุ่มล็อกอิน (มีเฉพาะหน้าผู้ดูแล)
   b.innerHTML = r ? '<i class="fas fa-right-from-bracket" aria-hidden="true"></i><span class="lb">ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span></span>'
                   : '<i class="fas fa-user" aria-hidden="true"></i><span class="lb">เข้าสู่ระบบ</span>';
   b.title = r ? 'ออกจากระบบ · ' + r.name : ''; b.classList.toggle('on', !!r); b.style.display = '';
@@ -907,7 +907,7 @@ function applyPrefs(p) {
 (async () => {
   await initDevice();
   try {
-    let sv = ss.get('sess'); if (sv && (!sv.token || (sv.admin && !ADMIN_PAGE))) { ss.del('sess'); sv = null; }
+    let sv = ss.get('sess'); if (sv && (!sv.token || !ADMIN_PAGE)) { ss.del('sess'); sv = null; } // หน้าปกติไม่มีปุ่มออกจากระบบ จึงไม่กู้เซสชันเก่า
     const [d, p, st] = await Promise.all([run('getData', sv ? sv.token : ''), run('getPrefs', device).catch(() => ({})),
       sv && sv.admin ? run('getStats', sv.token).catch(() => null) : null]);
     applyPrefs(p);
