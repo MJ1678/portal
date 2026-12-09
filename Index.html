@@ -3,9 +3,9 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
 <style>
 :root{--dynamic-bg-url:<?!= bgCss ?>;--blur-val:<?= blurAmount ?>;--ov:<?= overlayVal ?>;--card-blur:<?= cardBlurPx ?>;--card-bg:<?= cardBgCss ?>;--ink:#f4f6f3;--mute:rgba(244,246,243,.64);--line:rgba(255,255,255,.17);--accent:#9be3c0}
 body{margin:0;font-family:'IBM Plex Sans Thai','Sarabun',sans-serif;color:var(--ink);min-height:100vh;background:#000}
@@ -94,6 +94,11 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .ic{width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);cursor:pointer}
 .ic:hover,.ic.on{color:var(--accent)}
 .ic:disabled{opacity:.25;color:var(--mute);cursor:default}
+/* จอสัมผัส/จอแคบ: ปุ่มกดได้สูงอย่างน้อย 44px (หน้าตาบนเดสก์ท็อปไม่เปลี่ยน) */
+@media (pointer:coarse),(max-width:560px){
+  .tab,.fchip,.qchip{display:inline-flex;align-items:center;min-height:44px}
+  .ic{width:44px;height:44px}
+}
 @media (max-width:560px){.item.adm{grid-template-columns:1fr}.item.adm .act{padding:0 8px 10px 14px;flex-wrap:wrap;justify-content:flex-end}.item.adm .main{padding-bottom:8px}}
 .go{margin-left:6px;color:var(--mute);transition:transform .25s,color .25s}
 .item:hover .go{transform:translateX(4px);color:var(--accent)}
@@ -467,8 +472,8 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 </div>
 
 <? } ?>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
 <script>
 let items = [], q = '', flt = '', isAdmin = false, T = '', stats = { views: 0, clicks: {} }, me = null, allGroups = [], selIdx = -1;
 const $ = id => document.getElementById(id);
@@ -738,7 +743,8 @@ $('flt').addEventListener('click', e => {
 
 // --- ช่องค้นหา + ปุ่ม X + เลือกผลลัพธ์ด้วยลูกศร ---
 function setQ(v) { q = v; $('q').value = v; $('qx').classList.toggle('show', !!v); render(); }
-$('q').addEventListener('input', e => { q = e.target.value; $('qx').classList.toggle('show', !!q); render(); });
+let qTimer = 0; // หน่วง 120 มิลลิวินาทีหลังพิมพ์ตัวสุดท้ายก่อนวาดรายการใหม่ (พิมพ์เร็วไม่สร้างรายการซ้ำทุกตัวอักษร)
+$('q').addEventListener('input', e => { q = e.target.value; $('qx').classList.toggle('show', !!q); clearTimeout(qTimer); qTimer = setTimeout(render, 120); });
 $('qx').addEventListener('click', () => { setQ(''); $('q').focus(); });
 const mains = () => [...document.querySelectorAll('#grid .main')];
 function setSel(n) {
@@ -1393,15 +1399,25 @@ function applyPrefs(p) {
   await initDevice();
   try {
     let sv = ss.get('sess'); if (sv && (!sv.token || !ADMIN_PAGE)) { ss.del('sess'); sv = null; } // หน้าปกติไม่มีปุ่มออกจากระบบ จึงไม่กู้เซสชันเก่า
-    const [d, p, st] = await Promise.all([run('getData', sv ? sv.token : ''), run('getPrefs', device).catch(() => ({})),
-      sv && sv.admin ? run('getStats', sv.token).catch(() => null) : null]);
+    const tok = sv ? sv.token : '';
+    let d, p, st = null, viewLogged = false;
+    try { // คำขอเดียว: ข้อมูล + ค่าที่จำ + บันทึกการเข้าชม (ถ้าเซิร์ฟเวอร์ยังเป็นเวอร์ชันเก่าไม่มี startup จะถอยไปเรียกแบบเดิม 3 ครั้ง)
+      const r = await run('startup', tok, device, !ADMIN_PAGE);
+      if (!r || !r.data) throw new Error('startup');
+      d = r.data; p = r.prefs || {}; viewLogged = true;
+    } catch (e0) {
+      [d, p] = await Promise.all([run('getData', tok), run('getPrefs', device).catch(() => ({}))]);
+    }
+    if (d && d.error) throw new Error(d.error);
+    if (sv && sv.admin && d.session) st = await run('getStats', sv.token).catch(() => null);
+    window.__viewLogged = viewLogged;
     applyPrefs(p);
     if (sv && d.session) enterSession(sv, st, d); // โทเคนยังใช้ได้: กลับเข้าสู่ระบบเดิมโดยไม่ต้องกรอกรหัสซ้ำ
     else { if (sv) ss.del('sess'); setData(d); }
   } catch (e) { $('grid').innerHTML = `<div class="empty">โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`; }
   $('loader').remove();
   if (ADMIN_PAGE) { document.title = 'Resource Portal · ผู้ดูแล'; setTimeout(() => { if (!me) modal('loginModal').show(); }, 900); } // หน้าผู้ดูแล: เปิดช่องล็อกอินให้เลย
-  else run('logClick', '_view', '', '').catch(() => {});
+  else if (!window.__viewLogged) run('logClick', '_view', '', '').catch(() => {});
 })();
 </script>
 </body>

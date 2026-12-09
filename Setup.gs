@@ -99,12 +99,6 @@ function setup() {
   tell_(notes.join('\n\n'));
 }
 
-// รันครั้งเดียวเพื่ออนุญาตสิทธิ์ Drive — จำเป็นสำหรับปุ่ม "อัปโหลดภาพ" ในหน้าตั้งค่าบนเว็บ
-function authorizeDrive() {
-  DriveApp.getRootFolder();
-  tell_('อนุญาตสิทธิ์ Drive เรียบร้อย แล้วให้ Deploy เวอร์ชันใหม่อีกครั้ง');
-}
-
 function resetLinks() {
   const ui = SpreadsheetApp.getUi();
   if (ui.alert('ล้างลิงก์ทั้งหมดในชีต DATA แล้วนำเข้ารายการเริ่มต้นใหม่?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;

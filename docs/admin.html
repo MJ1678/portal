@@ -16,9 +16,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1f1a">
 <script>(function(){try{var q=JSON.parse(localStorage.getItem("portal.chrome")||"null");if(q&&/^#[0-9a-f]{6}$/i.test(q[0])&&/^#[0-9a-f]{6}$/i.test(q[1])){var r=document.documentElement.style;r.setProperty("--page-bg",q[0]);r.setProperty("--page-edge",q[1]);document.querySelector("meta[name=theme-color]").setAttribute("content",q[0])}}catch(e){}})()</script>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
 <style>
 :root{--dynamic-bg-url:linear-gradient(135deg,#0d1f1a 0%,#10302a 45%,#0a1a24 100%);--blur-val:12px;--ov:0.50;--card-blur:6px;--card-bg:rgba(0,0,0,0.20);--ink:#f4f6f3;--mute:rgba(244,246,243,.64);--line:rgba(255,255,255,.17);--accent:#9be3c0}
 body{margin:0;font-family:'IBM Plex Sans Thai','Sarabun',sans-serif;color:var(--ink);min-height:100vh;background:var(--page-edge,var(--page-bg,#0d1f1a))}
@@ -107,6 +107,11 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .ic{width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);cursor:pointer}
 .ic:hover,.ic.on{color:var(--accent)}
 .ic:disabled{opacity:.25;color:var(--mute);cursor:default}
+/* จอสัมผัส/จอแคบ: ปุ่มกดได้สูงอย่างน้อย 44px (หน้าตาบนเดสก์ท็อปไม่เปลี่ยน) */
+@media (pointer:coarse),(max-width:560px){
+  .tab,.fchip,.qchip{display:inline-flex;align-items:center;min-height:44px}
+  .ic{width:44px;height:44px}
+}
 @media (max-width:560px){.item.adm{grid-template-columns:1fr}.item.adm .act{padding:0 8px 10px 14px;flex-wrap:wrap;justify-content:flex-end}.item.adm .main{padding-bottom:8px}}
 .go{margin-left:6px;color:var(--mute);transition:transform .25s,color .25s}
 .item:hover .go{transform:translateX(4px);color:var(--accent)}
@@ -476,8 +481,8 @@ body::before{inset:-320px 0}
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
 <script src="config.js"></script>
 <script src="shim.js"></script>
 <script src="loader.js"></script>

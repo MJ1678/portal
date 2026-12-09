@@ -266,7 +266,8 @@ $('flt').addEventListener('click', e => {
 
 // --- ช่องค้นหา + ปุ่ม X + เลือกผลลัพธ์ด้วยลูกศร ---
 function setQ(v) { q = v; $('q').value = v; $('qx').classList.toggle('show', !!v); render(); }
-$('q').addEventListener('input', e => { q = e.target.value; $('qx').classList.toggle('show', !!q); render(); });
+let qTimer = 0; // หน่วง 120 มิลลิวินาทีหลังพิมพ์ตัวสุดท้ายก่อนวาดรายการใหม่ (พิมพ์เร็วไม่สร้างรายการซ้ำทุกตัวอักษร)
+$('q').addEventListener('input', e => { q = e.target.value; $('qx').classList.toggle('show', !!q); clearTimeout(qTimer); qTimer = setTimeout(render, 120); });
 $('qx').addEventListener('click', () => { setQ(''); $('q').focus(); });
 const mains = () => [...document.querySelectorAll('#grid .main')];
 function setSel(n) {
@@ -915,13 +916,23 @@ function applyPrefs(p) {
   await initDevice();
   try {
     let sv = ss.get('sess'); if (sv && (!sv.token || !ADMIN_PAGE)) { ss.del('sess'); sv = null; } // หน้าปกติไม่มีปุ่มออกจากระบบ จึงไม่กู้เซสชันเก่า
-    const [d, p, st] = await Promise.all([run('getData', sv ? sv.token : ''), run('getPrefs', device).catch(() => ({})),
-      sv && sv.admin ? run('getStats', sv.token).catch(() => null) : null]);
+    const tok = sv ? sv.token : '';
+    let d, p, st = null, viewLogged = false;
+    try { // คำขอเดียว: ข้อมูล + ค่าที่จำ + บันทึกการเข้าชม (ถ้าเซิร์ฟเวอร์ยังเป็นเวอร์ชันเก่าไม่มี startup จะถอยไปเรียกแบบเดิม 3 ครั้ง)
+      const r = await run('startup', tok, device, !ADMIN_PAGE);
+      if (!r || !r.data) throw new Error('startup');
+      d = r.data; p = r.prefs || {}; viewLogged = true;
+    } catch (e0) {
+      [d, p] = await Promise.all([run('getData', tok), run('getPrefs', device).catch(() => ({}))]);
+    }
+    if (d && d.error) throw new Error(d.error);
+    if (sv && sv.admin && d.session) st = await run('getStats', sv.token).catch(() => null);
+    window.__viewLogged = viewLogged;
     applyPrefs(p);
     if (sv && d.session) enterSession(sv, st, d); // โทเคนยังใช้ได้: กลับเข้าสู่ระบบเดิมโดยไม่ต้องกรอกรหัสซ้ำ
     else { if (sv) ss.del('sess'); setData(d); }
   } catch (e) { $('grid').innerHTML = `<div class="empty">โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`; }
   $('loader').remove();
   if (ADMIN_PAGE) { document.title = 'Resource Portal · ผู้ดูแล'; setTimeout(() => { if (!me) modal('loginModal').show(); }, 900); } // หน้าผู้ดูแล: เปิดช่องล็อกอินให้เลย
-  else run('logClick', '_view', '', '').catch(() => {});
+  else if (!window.__viewLogged) run('logClick', '_view', '', '').catch(() => {});
 })();

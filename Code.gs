@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.7.6";
+const APP_VERSION = "3.7.7";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
@@ -198,7 +198,6 @@ function who_(t) {
 function needAdmin_(t) { const w = who_(t); if (!w || !w.admin) throw new Error("Unauthorized"); return w; }
 
 // access: ว่าง = ทุกคนเห็น | login = ผู้ล็อกอินทุกคน | ชื่อกลุ่ม (คั่นด้วย ,) = เฉพาะกลุ่มนั้น
-// access: ว่าง = ทุกคนเห็น | login = ผู้ล็อกอินทุกคน | ชื่อกลุ่ม (คั่นด้วย ,) = เฉพาะกลุ่มนั้น
 //         private = เฉพาะผู้ที่ถูกกำหนดสิทธิ์รายคน (คอลัมน์ links ของชีต USERS)
 // นอกจากนี้ผู้ใช้ที่ได้รับสิทธิ์รายคน (links มี id ของลิงก์) จะเห็นลิงก์นั้นเสมอ
 function canSee_(it, who) {
@@ -216,6 +215,20 @@ function allGroups_() {
 // ---------- ตั้งค่าหน้าเว็บ (ชีต custom) ----------
 // C2=ภาพพื้นหลัง D2=blur(px) E2=footer F2=หัวเรื่อง G2=คำอธิบาย H2=ประกาศ I2=ระดับประกาศ J2=ประกาศถึงวันที่
 // K2=ป้ายใหม่หมดอายุ(วัน; 0=ไม่หมดอายุ) L2=เบลอปุ่มลิงก์(px) M2=สีปุ่มลิงก์ N2=ความทึบสีปุ่ม(%) O2=ความมืดฉากหลัง(%)
+// ย้ายภาพพื้นหลังเก่าที่อัปโหลดไว้ (portal-bg-*) ลงถังขยะ Drive เหลือเฉพาะภาพที่ใช้อยู่ตอนนี้ (ตั้งค่าไว้ใน image)
+// ลบเฉพาะไฟล์ที่ระบบนี้สร้างเองในโฟลเดอร์ Portal Assets และเป็นแค่ย้ายลงถังขยะ (กู้คืนได้ 30 วัน) — ล้มเหลวก็ข้ามได้ ไม่กระทบการบันทึก
+function pruneBackgrounds_(image) {
+  try {
+    const m = String(image || '').match(/\/d\/([\w-]{10,})/) || String(image || '').match(/[?&]id=([\w-]{10,})/) || String(image || '').match(/^([\w-]{10,})$/);
+    const keep = m ? m[1] : '', it = DriveApp.getFoldersByName('Portal Assets');
+    if (!it.hasNext()) return;
+    const files = it.next().getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      if (/^portal-bg-\d+\.(jpg|png|webp)$/.test(f.getName()) && f.getId() !== keep) f.setTrashed(true);
+    }
+  } catch (e) { console.log('pruneBackgrounds_: ' + e); }
+}
 function bgSource_(raw) {
   const v = raw == null ? "" : String(raw).trim();
   if (!v) return "";
@@ -276,7 +289,7 @@ function apiMap_() {
   return { login, logout, getData, getStats, getSettings, saveSettings, uploadBackground, changePassword,
            listAudit, getNote, saveNote, saveData, updateData, setActive, deleteData, listTrash, restoreData,
            purgeData, emptyTrash, moveData, reorderData, renameCategory, moveCategory, listUsers, saveUser,
-           setUserActive, deleteUser, logClick, checkLinksNow, getPrefs, savePrefs };
+           setUserActive, deleteUser, logClick, checkLinksNow, getPrefs, savePrefs, startup };
 }
 function jsonOut_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -354,6 +367,7 @@ function saveSettings(f, t) {
       s.getRange('C2:O2').setValues([row]);
     });
     bust_(); audit_(t, 'แก้ไขการตั้งค่า', '');
+    pruneBackgrounds_(image);
     return { ok: true, settings: publicSettings_(readSettings_()) };
   });
 }
@@ -1119,6 +1133,13 @@ function findDevice_(s, d) {
   if (n < 2) return -1;
   const f = s.getRange(2, 1, n - 1, 1).createTextFinder(d).matchEntireCell(true).findNext();
   return f ? f.getRow() : -1;
+}
+// เริ่มต้นหน้าเว็บในคำขอเดียว: รายการลิงก์ + ค่าที่จำของเครื่อง (+ บันทึกการเข้าชมของผู้เข้าชมทั่วไป เมื่อ view=true)
+// แทนที่เดิมที่ต้องยิงเซิร์ฟเวอร์ 3 ครั้ง (getData, getPrefs, logClick) ทุกครั้งที่เปิดหน้า
+function startup(t, d, view) {
+  const data = getData(t);
+  if (view === true && !(data && data.error)) logClick('_view', '', '');
+  return { data: data, prefs: getPrefs(d) };
 }
 function getPrefs(d) {
   try {

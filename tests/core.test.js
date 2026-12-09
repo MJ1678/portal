@@ -58,6 +58,7 @@ function env(opts = {}) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in S.props ? S.props[k] : null), setProperty: (k, v) => { S.props[k] = String(v); } }) },
     LockService: { getScriptLock: () => ({ waitLock() { S.lockCalls++; }, releaseLock() {} }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSpreadsheetTimeZone: () => 'Asia/Bangkok', getSheetByName: n => S.sheets[n] || null, insertSheet: n => (S.sheets[n] = new Sheet()) }) },
+    DriveApp: { getFoldersByName: () => { const fs = opts.driveFiles || []; return { hasNext: () => opts.driveFolder !== false, next: () => ({ getFiles: () => { let i = 0; return { hasNext: () => i < fs.length, next: () => fs[i++] }; } }) }; } },
     UrlFetchApp: { fetchAll: reqs => { S.fetchAllCalls++; S.now += (opts.fetchAllMs || 0); if (opts.fetchAllThrows && opts.fetchAllThrows(reqs)) throw new Error('DNS error'); return reqs.map(r => ({ getResponseCode: () => (opts.code ? opts.code(r.url) : 200) })); },
                   fetch: u => { S.fetchCalls++; if (/dead\.example/.test(u)) throw new Error('DNS error'); return { getResponseCode: () => (opts.code ? opts.code(u) : 200) }; } }
   };
@@ -186,4 +187,24 @@ function dataWith(S, run, n, deadAt) {
   r = run('checkLinksCore_()'); eq(S.props.LC_POS, '0', 'วนครบแล้วกลับต้น');
   eq(S.sheets.DATA.rows.slice(1).filter(x => x[11] === 'ok').length, 60, 'ทุกลิงก์ได้รับการตรวจในที่สุด');
 }
+// ---------- รวมคำขอเริ่มต้น (startup) ----------
+{ const { S, run, ctx } = env();
+  run("loadItems_=()=>[{id:'1700000000001',title:'A',active:'TRUE',access:''}]; who_=()=>null; readSettings_=()=>({newDays:14}); getPrefs=d=>({pins:['9']});");
+  let r = run("startup('', '" + DEV1 + "', true)");
+  ok(r.data && r.data.items && r.data.items.length === 1 && r.prefs.pins[0] === '9', 'startup คืนข้อมูล + ค่าที่จำในคำขอเดียว');
+  eq(S.sheets.LOG.rows.length, 1, 'startup(view=true) บันทึกการเข้าชม 1 แถว');
+  run("startup('', '" + DEV1 + "', false)"); run("startup('', '" + DEV1 + "')"); eq(S.sheets.LOG.rows.length, 1, 'view=false/ไม่ส่ง = ไม่บันทึก (หน้าผู้ดูแล)');
+  run("startup('', '" + DEV1 + "', 'true')"); eq(S.sheets.LOG.rows.length, 1, 'view ที่ไม่ใช่ boolean true ไม่นับ');
+  ok(run("Object.prototype.hasOwnProperty.call(apiMap_(), 'startup')"), 'startup อยู่ในรายการคำสั่งที่เรียกจากภายนอกได้');
+}
+// ---------- ล้างภาพพื้นหลังเก่า ----------
+{ const mkf = (name, id) => { const f = { name, id, trashed: false, getName: () => name, getId: () => id, setTrashed(v) { f.trashed = v; } }; return f; };
+  const files = [mkf('portal-bg-1.jpg', 'OLD111111111'), mkf('portal-bg-2.png', 'KEEP22222222'), mkf('mylogo.png', 'OTHER3333333'), mkf('portal-bg-3.webp', 'OLD444444444'), mkf('portal-bg-x.jpg', 'ODDNAME55555')];
+  const { run } = env({ driveFiles: files });
+  run("pruneBackgrounds_('https://lh3.googleusercontent.com/u/0/d/KEEP22222222')");
+  eq(files.map(f => f.trashed), [true, false, false, true, false], 'ย้ายเฉพาะ portal-bg-<เลข> ที่ไม่ใช่ภาพที่ใช้อยู่ลงถังขยะ; ไฟล์อื่น/ชื่อแปลกไม่แตะ');
+  files.forEach(f => (f.trashed = false)); run("pruneBackgrounds_('KEEP22222222')"); eq(files.map(f => f.trashed), [true, false, false, true, false], 'รับรหัสไฟล์ตรง ๆ ได้');
+  files.forEach(f => (f.trashed = false)); run("pruneBackgrounds_('')"); eq(files.map(f => f.trashed), [true, true, false, true, false], 'ล้างภาพพื้นหลังแล้ว: ย้ายทั้งหมดของระบบนี้');
+  const e2 = env({ driveFiles: files, driveFolder: false }); files.forEach(f => (f.trashed = false)); e2.run("pruneBackgrounds_('x')"); ok(files.every(f => !f.trashed), 'ไม่มีโฟลเดอร์ Portal Assets = ไม่ทำอะไร');
+  const e3 = env({ driveFiles: [{ getName: () => { throw new Error('Drive ล่ม'); }, getId: () => 'x', setTrashed() {} }] }); e3.run("pruneBackgrounds_('x')"); ok(true, 'Drive ล้มเหลวไม่ทำให้พัง'); }
 console.log('core tests passed:', passed);
