@@ -248,6 +248,8 @@ body.adm #foot{cursor:pointer;text-decoration:underline dotted}
 .access-btn .lo-n{display:inline-block;max-width:8em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 @media (max-width:480px){.access-btn .lo-n{display:none}}
 @media (max-width:480px){#foot{letter-spacing:.01em}.fc{gap:8px}}
+/* มือถือ: ฟุตเตอร์บางลง (ยังปักติดขอบล่าง เว้นขอบล่างปลอดภัยของ iPhone ไว้เหมือนเดิม) */
+@media (max-width:560px){footer{padding-top:2px;padding-bottom:max(2px,calc(env(safe-area-inset-bottom) - 20px))}.fc{font-size:.68rem;line-height:1.25;gap:6px}.fc .fsp{flex-basis:2.2em}}
 /* เมนูผู้ดูแลแบบ Drawer (เลื่อนจากขวา) */
 .admin-drawer{width:300px;max-width:86vw;color:var(--ink);background:rgba(12,20,24,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-left:1px solid var(--line);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-right:env(safe-area-inset-right)}
 .admin-drawer .offcanvas-header{padding:14px 18px}
