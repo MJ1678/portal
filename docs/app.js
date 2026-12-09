@@ -91,11 +91,30 @@ async function act(fn, ...a) {
   $('busy').style.display = 'none';
   return ok;
 }
+// ปุ่มเข้า/ออกจากระบบ (อยู่ข้างคำอธิบายใต้หัวเรื่อง) — r = ผลล็อกอิน หรือ null เมื่อยังไม่ล็อกอิน
+function setLoginBtn(r) {
+  const b = $('loginBtn');
+  b.innerHTML = r ? '<i class="fas fa-right-from-bracket" aria-hidden="true"></i><span class="lb">ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span></span>'
+                  : '<i class="fas fa-user" aria-hidden="true"></i><span class="lb">เข้าสู่ระบบ</span>';
+  b.title = r ? 'ออกจากระบบ · ' + r.name : ''; b.classList.toggle('on', !!r); b.style.display = '';
+}
+// จำการล็อกอินไว้ในแท็บนี้ (sessionStorage: หายเมื่อปิดแท็บ และโทเคนหมดอายุที่เซิร์ฟเวอร์ใน 6 ชม.) โหลดหน้าใหม่แล้วไม่ต้องกรอกรหัสซ้ำ
+const ss = { get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (e) {} } };
+// ใช้ผลล็อกอินกับหน้าจอ (ใช้ทั้งตอนกดล็อกอินและตอนกู้เซสชันหลังโหลดหน้าใหม่)
+function enterSession(r, st, d) {
+  T = r.token; isAdmin = !!r.admin; me = r;
+  document.body.classList.toggle('adm', isAdmin);
+  if ($('admin')) $('admin').style.display = isAdmin ? 'flex' : 'none';
+  setLoginBtn(r);
+  if (st && !st.error) { stats = st; if ($('sv')) $('sv').textContent = st.views; }
+  setData(d);
+  ss.set('sess', { token: r.token, admin: !!r.admin, name: r.name });
+}
 function localLogout() {
   isAdmin = false; me = null; T = '';
   document.body.classList.remove('adm'); if ($('admin')) $('admin').style.display = 'none';
   const dr = $('adminDrawer') && bootstrap.Offcanvas.getInstance($('adminDrawer')); if (dr) dr.hide();
-  $('loginBtn').textContent = 'เข้าสู่ระบบ'; $('loginBtn').title = ''; $('loginBtn').classList.remove('on'); $('loginBtn').style.display = '';
+  setLoginBtn(null); ss.del('sess');
 }
 async function forceLogout() {
   alert('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
@@ -144,6 +163,18 @@ function row(i, adm, canUp, canDown) {
     </div></div>`;
 }
 
+// แท็บหมวด: เลื่อนให้แท็บที่เลือกอยู่ในจอ (ตอนวาดแท็บใหม่ตำแหน่งเลื่อนถูกรีเซ็ต) และแสดงเงาจางที่ขอบด้านที่ยังเลื่อนต่อได้
+function tabsFade(center) {
+  const t = $('tabs'); if (!t || !t.firstElementChild) return;
+  if (center) {
+    const on = t.querySelector('.tab.on');
+    if (on && (on.offsetLeft < t.scrollLeft || on.offsetLeft + on.offsetWidth > t.scrollLeft + t.clientWidth)) t.scrollLeft = on.offsetLeft - (t.clientWidth - on.offsetWidth) / 2;
+  }
+  t.classList.toggle('fl', t.scrollLeft > 4);
+  t.classList.toggle('fr', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
+}
+$('tabs').addEventListener('scroll', () => tabsFade(), { passive: true });
+addEventListener('resize', () => tabsFade());
 function render() {
   const ts = terms(), k = ts.length > 0, byId = id => items.find(i => i.id === id);
   const sec = (name, list, adm) => `<section class="sec" data-cat="${esc(name)}" style="--c:${colorOf(name)}"><h2><span class="hn">${esc(name)}</span><span>${list.length}</span></h2>${list.map((i, n) => row(i, adm, n > 0, n < list.length - 1)).join('')}</section>`;
@@ -156,6 +187,7 @@ function render() {
   const cnt = c => items.filter(i => (i.category || 'ทั่วไป') === c).length;
   $('tabs').innerHTML = cats.length > 1 && !k ? [['', 'ทั้งหมด', items.length], ...cats.map(c => [c, c, cnt(c)])]
     .map(([v, l, n]) => `<button class="tab ${cat === v ? 'on' : ''}" data-c="${esc(v)}">${esc(l)}<small>${n}</small></button>`).join('') : '';
+  tabsFade(true);
   let h = '';
   if (!k && !cat && !flt) {
     const p = pins.map(byId).filter(Boolean), r = recent.map(byId).filter(Boolean);
@@ -349,13 +381,7 @@ async function doLogin() {
     dataP.catch(() => {});
     if (ANIM_OK) await playSuck();
     const [st, d] = await dataP;
-    T = r.token; isAdmin = !!r.admin; me = r;
-    document.body.classList.toggle('adm', isAdmin);
-    if ($('admin')) $('admin').style.display = isAdmin ? 'flex' : 'none';
-    $('loginBtn').innerHTML = 'ออกจากระบบ<span class="lo-n"> · ' + esc(r.name) + '</span>'; $('loginBtn').title = 'ออกจากระบบ · ' + r.name; $('loginBtn').classList.add('on');
-    $('loginBtn').style.display = '';
-    if (st && !st.error) { stats = st; if ($('sv')) $('sv').textContent = st.views; }
-    setData(d);
+    enterSession(r, st, d);
     $('passInput').value = '';
     modal('loginModal').hide();
     if (ANIM_OK) revealPage();
@@ -428,8 +454,12 @@ function applyPrefs(p) {
 (async () => {
   await initDevice();
   try {
-    const [d, p] = await Promise.all([run('getData', ''), run('getPrefs', device).catch(() => ({}))]);
-    applyPrefs(p); setData(d);
+    let sv = ss.get('sess'); if (sv && (!sv.token || (sv.admin && !ADMIN_PAGE))) { ss.del('sess'); sv = null; }
+    const [d, p, st] = await Promise.all([run('getData', sv ? sv.token : ''), run('getPrefs', device).catch(() => ({})),
+      sv && sv.admin ? run('getStats', sv.token).catch(() => null) : null]);
+    applyPrefs(p);
+    if (sv && d.session) enterSession(sv, st, d); // โทเคนยังใช้ได้: กลับเข้าสู่ระบบเดิมโดยไม่ต้องกรอกรหัสซ้ำ
+    else { if (sv) ss.del('sess'); setData(d); }
   } catch (e) { $('grid').innerHTML = `<div class="empty">โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`; }
   $('loader').remove();
   if (ADMIN_PAGE) { document.title = 'Resource Portal · ผู้ดูแล'; setTimeout(() => { if (!me) modal('loginModal').show(); }, 900); } // หน้าผู้ดูแล: เปิดช่องล็อกอินให้เลย

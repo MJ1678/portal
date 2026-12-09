@@ -35,7 +35,16 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .title span{display:inline-block;transform:translateY(110%);animation:up .9s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*70ms)}
 @keyframes up{to{transform:none}}
 @media (prefers-reduced-motion:reduce){.title span{animation:none;transform:none}}
-.sub{color:var(--mute);margin:12px 0 40px;font-weight:300}
+.subrow{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:12px 0 40px}
+.sub{color:var(--mute);margin:0;flex:1 1 12em;min-width:0;font-weight:300}
+/* จอเตี้ย (โน้ตบุ๊ก/มือถือแนวนอน): ย่อส่วนหัวให้เห็นลิงก์ตั้งแต่หน้าแรก — ยังคงดีไซน์เดิม แค่เล็กลงและชิดขึ้น */
+@media (max-height:760px) and (min-width:561px){
+  main{padding-top:calc(clamp(24px,5vh,44px) + env(safe-area-inset-top))}
+  .title{font-size:min(clamp(3rem,10vw,5.75rem),calc(min(100vw - 40px,880px) / (var(--n,6) * .68)))}
+  .subrow{margin:8px 0 24px}
+  .search{margin-bottom:26px}
+}
+@media (max-height:520px){.title{font-size:min(clamp(2.6rem,8vw,4rem),calc(min(100vw - 40px,880px) / (var(--n,6) * .68)))}.subrow{margin:4px 0 14px}.search{margin-bottom:16px}}
 
 .banner{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:-16px 0 28px;padding:12px 16px;border:1px solid var(--line);border-left:4px solid var(--bc,#8ec5ff);border-radius:10px;background:rgba(255,255,255,.09);font-weight:300}
 .banner[hidden]{display:none}
@@ -63,6 +72,10 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .hn::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:50%;background:var(--c,var(--accent))}
 .tabs{position:relative;z-index:2;display:flex;gap:8px;overflow-x:auto;margin:-20px 0 36px;padding-bottom:4px;scrollbar-width:none}
 .tabs:empty{display:none}
+/* แท็บหมวดที่ยาวเกินจอ: เงาจางที่ขอบด้านที่ยังเลื่อนต่อได้ บอกว่ายังมีหมวดอื่นซ่อนอยู่ */
+.tabs.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.tabs.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
+.tabs.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
 .tab{flex:none;padding:6px 16px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--mute);font:inherit;font-size:.85rem;cursor:pointer;transition:background .2s,color .2s}
 .tab small{margin-left:4px;opacity:.7}
 .tab:hover:not(.on){color:var(--ink);border-color:var(--mute)}
@@ -213,11 +226,12 @@ main.staged>:not(.title){animation:stageIn .65s cubic-bezier(.2,.8,.2,1) both;an
 footer{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:6px 16px;padding:6px max(16px,env(safe-area-inset-right),calc(env(safe-area-inset-bottom) * .65)) max(6px,calc(env(safe-area-inset-bottom) - 20px)) max(16px,env(safe-area-inset-left),calc(env(safe-area-inset-bottom) * .65));background:rgba(0,0,0,.25);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
 .fc{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:920px;margin:0 auto;font-size:.75rem}
 .fc small{opacity:.45;white-space:nowrap}
+.fc .fsp{flex:0 0 2.6em}
 #foot{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:var(--mute);font-weight:300;letter-spacing:.08em}
 body.adm #foot{cursor:pointer;text-decoration:underline dotted}
-.access-btn{flex:0 0 auto;background:none;border:0;color:rgba(255,255,255,.5);font-size:.75rem;white-space:nowrap}
-/* ปุ่มออกจากระบบ: เห็นชัดเป็นปุ่ม ไม่ถูกบีบ (ชื่อผู้ใช้ตัดด้วย … และซ่อนบนจอแคบ) */
-.access-btn.on{padding:3px 12px;border:1px solid rgba(255,255,255,.35);border-radius:99px;color:rgba(255,255,255,.92)}
+.access-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 18px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.35);border-radius:99px;color:rgba(255,255,255,.92);font-size:.875rem;white-space:nowrap;cursor:pointer;transition:border-color .2s,color .2s,background .2s}
+.access-btn:hover{border-color:var(--accent);color:var(--accent);background:rgba(155,227,192,.1)}
+/* ปุ่มเข้า/ออกจากระบบ: เห็นชัดเป็นปุ่ม ไม่ถูกบีบ (ชื่อผู้ใช้ตัดด้วย … และซ่อนบนจอแคบ) */
 .access-btn .lo-n{display:inline-block;max-width:8em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 @media (max-width:480px){.access-btn .lo-n{display:none}}
 @media (max-width:480px){#foot{letter-spacing:.01em}.fc{gap:8px}}
@@ -244,7 +258,8 @@ body::before{inset:-320px 0}
 
 <main class="pre">
   <h1 class="title" id="ttl" aria-label="PORTAL"></h1>
-  <p class="sub" id="sub">ศูนย์รวมลิงก์ที่ใช้ในแผนก</p>
+  <div class="subrow"><p class="sub" id="sub">ศูนย์รวมลิงก์ที่ใช้ในแผนก</p>
+    <button id="loginBtn" class="access-btn" type="button" onclick="loginClick()"><i class="fas fa-user" aria-hidden="true"></i><span class="lb">เข้าสู่ระบบ</span></button></div>
 
   <div id="banner" class="banner" role="status" hidden><span id="banTxt"></span><button type="button" id="banX" aria-label="ปิดประกาศ"><i class="fas fa-xmark"></i></button></div>
 
@@ -271,7 +286,7 @@ body::before{inset:-320px 0}
 <footer><div class="fc">
   <small>v</small>
   <div id="foot" data-t="Health, Safety & Environmental" title="ตั้งค่า">Health, Safety & Environmental</div>
-  <button id="loginBtn" class="access-btn" onclick="loginClick()">เข้าสู่ระบบ</button>
+  <span class="fsp" aria-hidden="true"></span>
 </div></footer>
 
 <div class="offcanvas offcanvas-end admin-drawer" tabindex="-1" id="adminDrawer" aria-labelledby="admTitle" data-bs-theme="dark">
