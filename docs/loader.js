@@ -69,7 +69,7 @@
     st.setProperty('--card-bg', b.cardBg);
     document.getElementById('sub').textContent = b.sub;
     var f = document.getElementById('foot'); f.textContent = b.footer; f.dataset.t = b.footer;
-    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + "3.7.2"; // เวอร์ชันของหน้าเว็บชุดนี้ อ่านจาก APP_VERSION ใน Code.gs ตอน build
+    var v = document.querySelector('footer small'); if (v) v.textContent = 'v' + "3.7.3"; // เวอร์ชันของหน้าเว็บชุดนี้ อ่านจาก APP_VERSION ใน Code.gs ตอน build
     topColor(b.bgCss, b.overlay);
     window.__BOOT__ = b;
     var s = document.createElement('script'); s.src = window.__ADMIN__ ? 'app.admin.js' : 'app.js'; document.body.appendChild(s);

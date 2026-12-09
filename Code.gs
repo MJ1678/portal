@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.7.2";
+const APP_VERSION = "3.7.3";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
@@ -80,17 +80,30 @@ function onEdit(e) {
 
 // ---------- รหัสผ่าน / ผู้ใช้ / เซสชัน ----------
 function hex_(bytes) { return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join(''); }
-function hashPw_(pw, salt) {
-  salt = salt || Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pw, Utilities.Charset.UTF_8);
-  return 'sha256$' + salt + '$' + hex_(d);
+// รูปแบบรหัสผ่านที่เก็บ: s2$<รอบ>$<salt>$<แฮช> (SHA-256 วนซ้ำ PW_ITER รอบ) — รูปแบบเก่า sha256$<salt>$<แฮช> (รอบเดียว) ยังล็อกอินได้
+// และจะถูกแปลงเป็นรูปแบบใหม่เองเมื่อล็อกอินสำเร็จ
+const PW_ITER = 400;
+function hashPw_(pw, salt, iter) {
+  salt = salt || Utilities.getUuid().replace(/-/g, '').slice(0, 16); iter = iter || PW_ITER;
+  const sb = Utilities.newBlob(salt).getBytes();
+  let d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pw, Utilities.Charset.UTF_8);
+  for (let i = 1; i < iter; i++) d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, d.concat(sb));
+  return 's2$' + iter + '$' + salt + '$' + hex_(d);
 }
-function isHashed_(v) { return /^sha256\$[0-9a-f]{16}\$[0-9a-f]{64}$/.test(String(v)); }
+function hashLegacy_(pw, salt) {
+  return 'sha256$' + salt + '$' + hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pw, Utilities.Charset.UTF_8));
+}
+function isHashed_(v) { return /^(sha256\$[0-9a-f]{16}|s2\$\d{1,5}\$[0-9a-f]{16})\$[0-9a-f]{64}$/.test(String(v)); }
 function pwOk_(stored, input) {
   stored = String(stored == null ? '' : stored); input = String(input == null ? '' : input);
-  if (isHashed_(stored)) return hashPw_(input, stored.split('$')[1]) === stored;
+  if (isHashed_(stored)) {
+    const p = stored.split('$');
+    return p[0] === 's2' ? hashPw_(input, p[2], Number(p[1])) === stored : hashLegacy_(input, p[1]) === stored;
+  }
   return stored !== '' && stored === input; // รหัสแบบเก่า (ยังไม่เข้ารหัส)
 }
+// ลายนิ้วมือของรหัสผ่านที่เก็บอยู่: โทเคนผูกกับค่านี้ เปลี่ยนรหัสผ่านแล้วโทเคนเก่าใช้ไม่ได้ทันที
+function fpOf_(stored) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'fp:' + stored, Utilities.Charset.UTF_8)).slice(0, 16); }
 
 function usersSheet_() {
   let s = sh_('USERS');
@@ -122,46 +135,64 @@ function adminRows_() {
     .map((r, i) => ({ row: i + 2, user: String(r[0]).trim(), pw: r[1] })).filter(a => a.user);
 }
 
-// ตรวจชื่อผู้ใช้/รหัสผ่าน → { admin, user, name } หรือ null
+// ตรวจชื่อผู้ใช้/รหัสผ่าน → { admin, user, name, fp } หรือ null (รหัสแบบเก่า/แฮชรอบเดียวจะถูกแปลงเป็นแบบใหม่ที่นี่)
 function authUser_(u, p) {
   u = String(u || '').trim(); p = String(p == null ? '' : p);
   if (!u || !p) return null;
-  const k = u.toLowerCase();
+  const k = u.toLowerCase(), fresh = pw => String(pw).indexOf('s2$') === 0;
   const a = adminRows_().filter(x => x.user.toLowerCase() === k && pwOk_(x.pw, p))[0];
   if (a) {
-    if (!isHashed_(a.pw)) sh_('custom').getRange(a.row, 2).setNumberFormat('@').setValue(hashPw_(p));
-    return { admin: true, user: a.user, name: a.user };
+    let st = a.pw;
+    if (!fresh(st)) { st = hashPw_(p); sh_('custom').getRange(a.row, 2).setNumberFormat('@').setValue(st); }
+    return { admin: true, user: a.user, name: a.user, fp: fpOf_(st) };
   }
   const m = readUsers_().filter(x => x.user.toLowerCase() === k && x.active && pwOk_(x.pw, p))[0];
   if (m) {
-    if (!isHashed_(m.pw)) sh_('USERS').getRange(m.row, 2).setNumberFormat('@').setValue(hashPw_(p));
-    return { admin: false, user: m.user, name: m.name };
+    let st = m.pw;
+    if (!fresh(st)) { st = hashPw_(p); sh_('USERS').getRange(m.row, 2).setNumberFormat('@').setValue(st); }
+    return { admin: false, user: m.user, name: m.name, fp: fpOf_(st) };
   }
   return null;
 }
 
-function login(u, p) {
+// ล็อกอินผิดเกิน 5 ครั้งต่ออุปกรณ์ → ล็อกอุปกรณ์นั้น 10 นาที (คนนอกจึงล็อกบัญชี admin ของคุณจากเครื่องคุณไม่ได้)
+// ถ้าบัญชีเดียวกันถูกเดารวมทุกอุปกรณ์เกิน 40 ครั้ง → อุปกรณ์ที่ไม่เคยล็อกอินบัญชีนี้สำเร็จใน 6 ชม. จะถูกล็อก และบันทึกลง AUDIT
+// (เครื่องที่เพิ่งล็อกอินสำเร็จจึงยังเข้าได้ตามปกติ)
+function login(u, p, d) {
   u = String(u || '').trim();
-  const fk = 'f:' + u.toLowerCase().slice(0, 40), c = cache_();
-  if (Number(c.get(fk) || 0) >= 5) return { success: false, message: "ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่" };
+  const k = u.toLowerCase().slice(0, 40), dev = validDevice_(d) ? d : 'x', c = cache_();
+  const fd = 'f:' + k + ':' + dev, fu = 'fu:' + k, okk = 'ok:' + k + ':' + dev;
+  if (Number(c.get(fd) || 0) >= 5 || (!c.get(okk) && Number(c.get(fu) || 0) >= 40))
+    return { success: false, message: "ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่" };
   const w = authUser_(u, p);
-  if (!w) { c.put(fk, String(Number(c.get(fk) || 0) + 1), 600); return { success: false, message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }; }
-  c.remove(fk);
+  if (!w) {
+    c.put(fd, String(Number(c.get(fd) || 0) + 1), 600);
+    const n = Number(c.get(fu) || 0) + 1; c.put(fu, String(n), 600);
+    if (n === 40) audit_('', 'พบการเดารหัสผ่าน (ล็อกอุปกรณ์ใหม่ 10 นาที)', k.slice(0, 40));
+    return { success: false, message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" };
+  }
+  c.remove(fd); c.put(okk, '1', SESSION_TTL);
   const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-  c.put('s:' + token, JSON.stringify({ admin: w.admin, user: w.user }), SESSION_TTL);
+  c.put('s:' + token, JSON.stringify({ admin: w.admin, user: w.user, fp: w.fp }), SESSION_TTL);
   return { success: true, admin: w.admin, name: w.name, token: token };
 }
 function logout(t) { if (t) cache_().remove('s:' + t); return true; }
 
-// โทเคน → ผู้ใช้ปัจจุบัน (อ่านกลุ่ม/สถานะล่าสุดจากชีต USERS ทุกครั้ง) หรือ null
+// โทเคน → ผู้ใช้ปัจจุบัน (อ่านบัญชี/กลุ่ม/สถานะล่าสุดจากชีตทุกครั้ง) หรือ null
+// บัญชีถูกลบ/ระงับ หรือเปลี่ยนรหัสผ่านแล้ว (ลายนิ้วมือรหัสไม่ตรง) → โทเคนเดิมใช้ไม่ได้ทันที
 function who_(t) {
   if (!t) return null;
   const raw = cache_().get('s:' + t);
   if (!raw) return null;
   let s; try { s = JSON.parse(raw); } catch (e) { return null; }
-  if (s.admin) return { admin: true, user: s.user, name: s.user, groups: [] };
+  if (!s.fp) return null;
+  if (s.admin) {
+    const a = adminRows_().filter(x => x.user.toLowerCase() === String(s.user).toLowerCase())[0];
+    if (!a || fpOf_(a.pw) !== s.fp) return null;
+    return { admin: true, user: a.user, name: a.user, groups: [] };
+  }
   const u = userRow_(s.user);
-  if (!u || !u.active) return null;
+  if (!u || !u.active || fpOf_(u.pw) !== s.fp) return null;
   return { admin: false, user: u.user, name: u.name, groups: u.groups.map(g => g.toLowerCase()), links: u.links };
 }
 function needAdmin_(t) { const w = who_(t); if (!w || !w.admin) throw new Error("Unauthorized"); return w; }
@@ -588,13 +619,20 @@ function isLive_(it) {
   return true;
 }
 
+function needsRepair_(s) {
+  if (s.getRange(1, 1, 1, COLS).getValues()[0].some(h => h === '' || h == null)) return true;
+  const n = s.getLastRow(); if (n < 2) return false;
+  return s.getRange(2, 1, n - 1, COLS).getValues().some(r => (!r[0] && r[1]) || (String(r[6]).trim() && !ymd_(r[15])));
+}
 // อ่านลิงก์ทั้งหมด (ผ่านแคช 5 นาที — ล้างทันทีเมื่อมีการแก้ไข)
 function loadItems_() {
   const hit = cacheGetBig_('data');
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const sheet = sh_('DATA');
   if (!sheet) throw new Error("ไม่พบชีต 'DATA'");
-  ensureHeaders_(sheet); ensureIds_(sheet); ensureTagDates_(sheet);
+  if (needsRepair_(sheet)) { // งานซ่อมชีต (เติมหัวคอลัมน์/id/วันที่ป้าย) ทำในล็อกเท่านั้น และทำเมื่อจำเป็นจริง ๆ — ผู้เข้าชมหลายคนพร้อมกันจะไม่สร้าง id ชนกัน
+    try { withLock_(() => { ensureHeaders_(sheet); ensureIds_(sheet); ensureTagDates_(sheet); }); } catch (e) { console.log(e.toString()); }
+  }
   const data = sheet.getDataRange().getDisplayValues();
   const h = data[0].map(x => x.toString().trim().toLowerCase());
   const items = data.slice(1).filter(r => r[0]).map(r => { const o = {}; h.forEach((k, i) => { if (k) o[k] = r[i]; }); return o; });
@@ -979,22 +1017,32 @@ function getStats(t) {
 
 // ---------- ตรวจสถานะลิงก์อัตโนมัติ (คอลัมน์ health / fails) ----------
 // ถือว่า "เปิดไม่ได้" เมื่อ 404 / 410 / 5xx / เชื่อมต่อไม่ได้ ติดกัน 2 รอบ — ส่วน 401/403/หน้าล็อกอิน (เช่น SharePoint) ไม่นับว่าเสีย
+// ตรวจทีละชุด LC_CHUNK ลิงก์ (ลิงก์เดียวที่ DNS ล้มจะไม่ทำให้ทั้งชุดล้ม) และหยุดเมื่อใกล้หมดเวลา LC_BUDGET_MS แล้วไปต่อรอบถัดไป (จำตำแหน่งไว้)
+const LC_CHUNK = 20, LC_BUDGET_MS = 240000;
 function checkLinksCore_() {
   const s = sh_('DATA');
-  if (!s || s.getLastRow() < 2) return { checked: 0, down: 0 };
+  if (!s || s.getLastRow() < 2) return { checked: 0, total: 0, down: 0 };
   ensureHeaders_(s);
   const snap = s.getRange(2, 1, s.getLastRow() - 1, 8).getValues()
     .map(r => ({ id: String(r[0]), link: String(r[3]).trim(), on: String(r[7]).toUpperCase() !== 'FALSE' }))
     .filter(x => x.id && x.on && /^https?:\/\//i.test(x.link));
+  const props = PropertiesService.getScriptProperties(), t0 = Date.now();
+  let pos = Number(props.getProperty('LC_POS')) || 0; if (pos >= snap.length) pos = 0;
+  const order = snap.slice(pos).concat(snap.slice(0, pos));
   const opt = u => ({ url: u, method: 'get', muteHttpExceptions: true, followRedirects: true });
-  let resp = null;
-  try { resp = UrlFetchApp.fetchAll(snap.map(x => opt(x.link))); } catch (e) { resp = null; }
-  const bad = {};
-  snap.forEach((x, i) => {
-    let code = -1;
-    try { code = (resp ? resp[i] : UrlFetchApp.fetch(x.link, opt(x.link))).getResponseCode(); } catch (e) { code = -1; }
-    bad[x.id] = code === -1 || code === 404 || code === 410 || code >= 500;
-  });
+  const bad = {}; let done = 0;
+  for (let i = 0; i < order.length && (i === 0 || Date.now() - t0 < LC_BUDGET_MS); i += LC_CHUNK) {
+    const part = order.slice(i, i + LC_CHUNK);
+    let resp = null;
+    try { resp = UrlFetchApp.fetchAll(part.map(x => opt(x.link))); } catch (e) { resp = null; }
+    part.forEach((x, k) => {
+      let code = -1;
+      try { code = (resp ? resp[k] : UrlFetchApp.fetch(x.link, opt(x.link))).getResponseCode(); } catch (e) { code = -1; }
+      bad[x.id] = code === -1 || code === 404 || code === 410 || code >= 500;
+    });
+    done += part.length;
+  }
+  props.setProperty('LC_POS', String(snap.length ? (pos + done) % snap.length : 0));
   withLock_(() => {
     const n = s.getLastRow() - 1; if (n < 1) return;
     const ids = s.getRange(2, 1, n, 1).getValues(), hf = s.getRange(2, 12, n, 2).getValues();
@@ -1007,14 +1055,14 @@ function checkLinksCore_() {
     s.getRange(2, 12, n, 2).setValues(hf);
   });
   bust_();
-  return { checked: snap.length, down: Object.keys(bad).filter(k => bad[k]).length };
+  return { checked: done, total: snap.length, down: Object.keys(bad).filter(k => bad[k]).length };
 }
 function checkLinks() { try { checkLinksCore_(); } catch (e) { console.log(e.toString()); } } // ตั้ง trigger รายชั่วโมง (เมนู Portal > ติดตั้งงานอัตโนมัติ)
 function checkLinksNow(t) {
   return api_(() => {
     needAdmin_(t);
     const r = checkLinksCore_(), d = getData(t);
-    d.note = 'ตรวจ ' + r.checked + ' ลิงก์ — พบปัญหา ' + r.down + ' ลิงก์' + (r.down ? ' (จะขึ้นสถานะ "ใช้งานไม่ได้" เมื่อพบซ้ำ 2 รอบ)' : '');
+    d.note = 'ตรวจ ' + r.checked + (r.checked < r.total ? '/' + r.total : '') + ' ลิงก์' + (r.checked < r.total ? ' (ที่เหลือจะตรวจต่อรอบถัดไป)' : '') + ' — พบปัญหา ' + r.down + ' ลิงก์' + (r.down ? ' (จะขึ้นสถานะ "ใช้งานไม่ได้" เมื่อพบซ้ำ 2 รอบ)' : '');
     return d;
   });
 }
