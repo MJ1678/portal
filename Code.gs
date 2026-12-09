@@ -12,7 +12,7 @@
  *              เฉพาะผู้ดูแลที่ล็อกอินเท่านั้นที่เรียกอ่าน/เขียนได้ และทุกครั้งที่เปิดดูจะบันทึกลง AUDIT (ไม่บันทึกเนื้อหา)
  */
 
-const APP_VERSION = "3.7.1";
+const APP_VERSION = "3.7.2";
 const DEFAULT_FOOTER = "Health, Safety & Environmental";
 const DEFAULT_TITLE = "PORTAL";
 const DEFAULT_SUB = "ศูนย์รวมลิงก์ที่ใช้ในแผนก";
@@ -574,11 +574,17 @@ function ensureIds_(s) {
   }
 }
 
+// วันที่เป็นข้อความ yyyy-MM-dd ตามเขตเวลาของชีต (วันที่รูปแบบอื่นที่พิมพ์เองในชีตจะถูกแปลงให้) — เทียบเป็น "วัน" ไม่ใช่เวลา UTC
+function dayOf_(v) {
+  const k = ymd_(v); if (k) return k;
+  const s = String(v == null ? '' : v).trim(); if (!s) return '';
+  const d = new Date(s); return isNaN(d) ? '' : Utilities.formatDate(d, tz_(), 'yyyy-MM-dd');
+}
 function isLive_(it) {
   if (String(it.active).toUpperCase() === 'FALSE') return false;
-  const now = new Date(), s = it.start ? new Date(it.start) : null, e = it.end ? new Date(it.end) : null;
-  if (s && !isNaN(s) && now < s) return false;
-  if (e && !isNaN(e) && now > new Date(e.getTime() + 86400000)) return false;
+  const td = today_(), s = dayOf_(it.start), e = dayOf_(it.end);
+  if (s && td < s) return false;   // ถึงวันเริ่มแล้วจึงแสดง (00:00 ตามเขตเวลาชีต)
+  if (e && td > e) return false;   // แสดงถึงสิ้นวันสุดท้าย
   return true;
 }
 
@@ -914,12 +920,28 @@ function deleteUser(user, t) {
 }
 
 // ---------- สถิติ: ชีต LOG (เวลา | id | ชื่อ | ผู้ใช้) ----------
+// กันคนนอกยิงรัว ๆ: นับต่อนาทีรวมทั้งระบบ เกินแล้วข้ามการบันทึก (สถิติ/ค่าที่จำอาจตกหล่นบ้างเมื่อถูกยิง แต่ชีตไม่พอง)
+const LOG_PER_MIN = 300, PREF_PER_MIN = 200, DEVICE_DAYS = 180;
+function rateOk_(name, max) {
+  const c = cache_(), k = 'rl:' + name + ':' + Math.floor(Date.now() / 60000), n = Number(c.get(k) || 0);
+  if (n >= max) return false;
+  try { c.put(k, String(n + 1), 120); } catch (e) {}
+  return true;
+}
+// ชื่อลิงก์มาจากชีต DATA เสมอ ไม่รับจากผู้เรียก (ไม่งั้นใครก็ใส่ข้อความ/สูตรลงชีต LOG ได้) และรับเฉพาะ id ที่มีอยู่จริง
 function logClick(id, title, t) {
   id = String(id == null ? '' : id);
-  if (!/^(_view|\d{6,20})$/.test(id)) return;
+  let name = '';
+  if (id !== '_view') {
+    if (!/^\d{6,20}$/.test(id)) return;
+    const it = loadItems_().filter(x => String(x.id) === id)[0];
+    if (!it) return;
+    name = clip_(it.title, 120);
+  }
+  if (!rateOk_('log', LOG_PER_MIN)) return;
   const w = who_(t);
   const s = sh_('LOG') || ss_().insertSheet('LOG');
-  s.appendRow([new Date(), id, clip_(title, 120), w ? w.user : '']);
+  s.appendRow([new Date(), id, name, w ? w.user : '']);
 }
 
 function computeStats_() {
@@ -1007,6 +1029,17 @@ function pruneLeading_(s, col, startRow, days) {
   if (k >= s.getMaxRows() - startRow + 1) k = Math.max(0, k - 1);
   if (k > 0) s.deleteRows(startRow, k);
 }
+// ชีต DEVICES ไม่ได้เรียงตามเวลา (แก้แถวเดิมในที่เดิม) จึงสแกนทั้งหมดแล้วลบเป็นช่วง ๆ จากล่างขึ้นบน
+function pruneDevices_() {
+  const s = sh_('DEVICES'); if (!s || s.getLastRow() < 2) return;
+  const cutoff = Date.now() - DEVICE_DAYS * 86400000, v = s.getRange(2, 3, s.getLastRow() - 1, 1).getValues();
+  let end = -1;
+  for (let i = v.length - 1; i >= -1; i--) {
+    const old = i >= 0 && v[i][0] instanceof Date && v[i][0].getTime() < cutoff;
+    if (old && end < 0) end = i;
+    if (!old && end >= 0) { s.deleteRows(i + 3, end - i); end = -1; }
+  }
+}
 function maintenance() {
   try {
     withLock_(() => {
@@ -1014,6 +1047,7 @@ function maintenance() {
       pruneLeading_(sh_('AUDIT'), 1, 2, LOG_DAYS);
       pruneLeading_(trashGet_(), COLS + 1, 2, TRASH_DAYS);
       pruneNotes_(); // ลบโน้ตของลิงก์ที่ถูกลบถาวรไปแล้ว
+      pruneDevices_(); // ลบค่าที่จำของเครื่องที่ไม่ได้ใช้เกิน DEVICE_DAYS วัน
     });
     bust_();
   } catch (e) { console.log(e.toString()); }
@@ -1047,7 +1081,7 @@ function getPrefs(d) {
 }
 function savePrefs(d, p) {
   try {
-    if (!validDevice_(d) || !p) return false;
+    if (!validDevice_(d) || !p || !rateOk_('pref', PREF_PER_MIN)) return false;
     const clean = {
       pins: (p.pins || []).slice(0, 100).map(String),
       recent: (p.recent || []).slice(0, 5).map(String),
