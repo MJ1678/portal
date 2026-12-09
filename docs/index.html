@@ -73,13 +73,21 @@ mark{background:rgba(155,227,192,.35);color:inherit;padding:0 1px;border-radius:
 .tabs{position:relative;z-index:2;display:flex;gap:8px;overflow-x:auto;margin:-20px 0 36px;padding-bottom:4px;scrollbar-width:none}
 .tabs:empty{display:none}
 /* แท็บหมวดที่ยาวเกินจอ: เงาจางที่ขอบด้านที่ยังเลื่อนต่อได้ บอกว่ายังมีหมวดอื่นซ่อนอยู่ */
-.tabs.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
-.tabs.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
-.tabs.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+.tabs.fr,.qa.fr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.tabs.fl,.qa.fl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
+.tabs.fl.fr,.qa.fl.fr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
 .tab{flex:none;padding:6px 16px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--mute);font:inherit;font-size:.85rem;cursor:pointer;transition:background .2s,color .2s}
 .tab small{margin-left:4px;opacity:.7}
 .tab:hover:not(.on){color:var(--ink);border-color:var(--mute)}
 .tab.on{background:var(--ink);border-color:var(--ink);color:#0b1f17}
+/* แถบทางลัด: ปักหมุด + ใช้ล่าสุด รวมเป็นแถวชิปเดียวแนวนอน (แทนส่วนยาวสองส่วนที่ซ้ำลิงก์ในหมวด) */
+.qa{display:flex;align-items:center;gap:8px;overflow-x:auto;margin:0 0 30px;padding:2px 0 6px;scrollbar-width:none}
+.qa::-webkit-scrollbar{display:none}
+.qa .ql{flex:none;display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:.8rem;font-weight:300;white-space:nowrap}
+.qa .ql:not(:first-child){margin-left:12px}
+.qchip{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:15em;min-height:40px;padding:0 16px;border:1px solid var(--line);border-left:3px solid var(--c,var(--line));border-radius:99px;background:var(--card-bg);-webkit-backdrop-filter:blur(var(--card-blur));backdrop-filter:blur(var(--card-blur));color:var(--ink);font-size:.9rem;font-weight:300;text-decoration:none;transition:border-color .2s,background .2s}
+.qchip .qt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qchip:hover{border-color:var(--mute);border-left-color:var(--c,var(--mute));color:var(--ink)}
 .item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);box-shadow:inset 3px 0 0 var(--c,transparent);background-color:var(--card-bg);-webkit-backdrop-filter:blur(var(--card-blur));backdrop-filter:blur(var(--card-blur));transition:background-image .2s}
 .item:hover{background-image:linear-gradient(rgba(255,255,255,.08),rgba(255,255,255,.08))}
 .item.sel{background-image:linear-gradient(rgba(255,255,255,.15),rgba(255,255,255,.15))}

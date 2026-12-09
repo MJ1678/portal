@@ -164,17 +164,18 @@ function row(i, adm, canUp, canDown) {
 }
 
 // แท็บหมวด: เลื่อนให้แท็บที่เลือกอยู่ในจอ (ตอนวาดแท็บใหม่ตำแหน่งเลื่อนถูกรีเซ็ต) และแสดงเงาจางที่ขอบด้านที่ยังเลื่อนต่อได้
-function tabsFade(center) {
-  const t = $('tabs'); if (!t || !t.firstElementChild) return;
+function edgeFade(t, center, sel) {
+  if (!t || !t.firstElementChild) return;
   if (center) {
-    const on = t.querySelector('.tab.on');
+    const on = t.querySelector(sel);
     if (on && (on.offsetLeft < t.scrollLeft || on.offsetLeft + on.offsetWidth > t.scrollLeft + t.clientWidth)) t.scrollLeft = on.offsetLeft - (t.clientWidth - on.offsetWidth) / 2;
   }
   t.classList.toggle('fl', t.scrollLeft > 4);
   t.classList.toggle('fr', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
 }
+const tabsFade = center => edgeFade($('tabs'), center, '.tab.on');
 $('tabs').addEventListener('scroll', () => tabsFade(), { passive: true });
-addEventListener('resize', () => tabsFade());
+addEventListener('resize', () => { tabsFade(); edgeFade($('qa')); });
 function render() {
   const ts = terms(), k = ts.length > 0, byId = id => items.find(i => i.id === id);
   const sec = (name, list, adm) => `<section class="sec" data-cat="${esc(name)}" style="--c:${colorOf(name)}"><h2><span class="hn">${esc(name)}</span><span>${list.length}</span></h2>${list.map((i, n) => row(i, adm, n > 0, n < list.length - 1)).join('')}</section>`;
@@ -190,9 +191,9 @@ function render() {
   tabsFade(true);
   let h = '';
   if (!k && !cat && !flt) {
-    const p = pins.map(byId).filter(Boolean), r = recent.map(byId).filter(Boolean);
-    if (p.length) h += sec('ปักหมุด', p, false);
-    if (r.length) h += sec('ใช้ล่าสุด', r, false);
+    const p = pins.map(byId).filter(Boolean), pinSet = new Set(p.map(i => i.id)), r = recent.map(byId).filter(i => i && !pinSet.has(i.id));
+    const chip = i => `<a class="qchip" href="${esc(safeHref(i.link))}" target="_blank" rel="noopener" data-id="${esc(i.id)}" title="${esc(i.title)}" style="--c:${isHex(i.color) ? i.color : colorOf(i.category || 'ทั่วไป')}">${i.icon ? `<span class="ico">${esc(i.icon)}</span>` : ''}<span class="qt">${esc(i.title)}</span></a>`;
+    if (p.length || r.length) h += `<div class="qa" id="qa" role="group" aria-label="ทางลัด: ปักหมุดและใช้ล่าสุด">${p.length ? '<span class="ql"><i class="fas fa-star" aria-hidden="true"></i>ปักหมุด</span>' + p.map(chip).join('') : ''}${r.length ? '<span class="ql"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i>ใช้ล่าสุด</span>' + r.map(chip).join('') : ''}</div>`;
   }
   const passF = i => !flt || (flt === 'new' ? isFresh(i) : isIssue(i));
   const hay = i => `${i.title} ${i.description || i.desc || ''} ${i.category || 'ทั่วไป'}`.toLowerCase();
@@ -201,10 +202,19 @@ function render() {
        .forEach(i => (g[i.category || 'ทั่วไป'] = g[i.category || 'ทั่วไป'] || []).push(i));
   Object.keys(g).forEach(c => h += sec(c, g[c], isAdmin));
   $('grid').innerHTML = h || `<div class="empty">${k ? `ไม่พบ “${esc(q)}” ลองคำอื่น หรือกดปุ่ม ✕ เพื่อล้างการค้นหา` : flt ? 'ไม่มีรายการในตัวกรองนี้' : isAdmin ? 'ยังไม่มีลิงก์ กด “เพิ่มลิงก์” เพื่อเริ่มต้น' : me ? 'ยังไม่มีลิงก์ที่คุณเข้าถึงได้' : 'เข้าสู่ระบบเพื่อดูลิงก์ตามสิทธิ์ของคุณ'}</div>`;
+  edgeFade($('qa'));
   selIdx = -1;
 }
 
+// เปิดลิงก์ (จากแถวหรือชิปทางลัด): จำเป็น “ใช้ล่าสุด” และนับสถิติ
+function usedLink(id, it) {
+  recent = [id, ...recent.filter(x => x !== id)].slice(0, 5); savePrefs();
+  if (!isAdmin) run('logClick', id, it && it.title, T).catch(() => {});
+}
+$('grid').addEventListener('scroll', e => { if (e.target.id === 'qa') edgeFade(e.target); }, true); // scroll ไม่ bubble จึงดักตอน capture
 $('grid').addEventListener('click', e => {
+  const qc = e.target.closest('.qchip');
+  if (qc) { usedLink(qc.dataset.id, items.find(i => i.id === qc.dataset.id)); return; }
   const r = e.target.closest('.item'); if (!r) return;
   const id = r.dataset.id, b = e.target.closest('[data-a]'), it = items.find(i => i.id === id);
   if (b) {
@@ -216,10 +226,7 @@ $('grid').addEventListener('click', e => {
     else if (a === 'toggle') act('setActive', id, String(it.active).toUpperCase() === 'FALSE');
     else if (a === 'up' || a === 'down') act('moveData', id, a);
     else if (a === 'del' && confirm('ลบรายการนี้? (ย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน)')) act('deleteData', id);
-  } else if (e.target.closest('.main')) {
-    recent = [id, ...recent.filter(x => x !== id)].slice(0, 5); savePrefs();
-    if (!isAdmin) run('logClick', id, it && it.title, T).catch(() => {});
-  }
+  } else if (e.target.closest('.main')) usedLink(id, it);
 });
 
 // ลากวางเพื่อจัดเรียง (ผู้ดูแล, ภายในหมวดเดียวกัน; บนมือถือใช้ปุ่มลูกศร)
