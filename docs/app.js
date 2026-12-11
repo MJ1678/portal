@@ -176,6 +176,14 @@ function edgeFade(t, center, sel) {
 const tabsFade = center => edgeFade($('tabs'), center, '.tab.on');
 $('tabs').addEventListener('scroll', () => tabsFade(), { passive: true });
 addEventListener('resize', () => { tabsFade(); edgeFade($('qa')); });
+// เมาส์: ลูกกลิ้งแนวตั้งเลื่อนแถบที่ล้นจอ (หน้าต่างแคบ < 900px) ไปทางข้างได้ ไม่ต้องกด Shift
+document.addEventListener('wheel', e => {
+  const s = e.target.closest && e.target.closest('.tabs,.qa');
+  if (!s || s.scrollWidth <= s.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  const max = s.scrollWidth - s.clientWidth;
+  if ((e.deltaY < 0 && s.scrollLeft <= 0) || (e.deltaY > 0 && s.scrollLeft >= max - 1)) return; // สุดทางแล้ว ปล่อยให้หน้าเลื่อนต่อ
+  s.scrollLeft += e.deltaY; e.preventDefault();
+}, { passive: false });
 function render() {
   const ts = terms(), k = ts.length > 0, byId = id => items.find(i => i.id === id);
   const sec = (name, list, adm) => `<section class="sec" data-cat="${esc(name)}" style="--c:${colorOf(name)}"><h2><span class="hn">${esc(name)}</span><span>${list.length}</span></h2>${list.map((i, n) => row(i, adm, n > 0, n < list.length - 1)).join('')}</section>`;
